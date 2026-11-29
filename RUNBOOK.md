@@ -63,6 +63,8 @@ state: `systemctl status gizer-nba-history`.
 Promoting a release (from a development machine, after verification and green CI): `git push origin main:production`.
 Database migrations are forward-only; a rollback rebuilds the previous code against the newer schema, which is
 safe for the additive migrations used so far. Read the log if a rollback is reported.
+Migration 0008 (0.8.2) adds the index `ix_kalshi_snapshots_ticker_id` on `kalshi_snapshots (ticker, id)`; it is
+additive (no row changes) and its build is a one-off scan of the observation table at the first start of 0.8.2.
 
 **Manual.** `git pull && bash scripts/update.sh` — pull the images for that commit (or build if that is not
 possible), wait for ready, fast first pass, resume the history load.

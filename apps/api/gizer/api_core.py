@@ -18,10 +18,9 @@ from .research import QUALIFIED, STAT_NAME
 _KALSHI_ROWS: dict[tuple, list] = {}
 
 
-def _market_row(mk: KalshiMarket, snaps, teams, games, now) -> dict:
+def _market_row(mk: KalshiMarket, mv: dict, cur, teams, games) -> dict:
+    """One contract row. `mv` is `kalshi.movement(...)` (or its SQL twin `movement_many`); `cur` the latest observation."""
     g = games.get(mk.game_id)
-    mv = kalshi.movement(snaps, now)
-    cur = snaps[-1] if snaps else None
     label = None if g is None else f"{teams[g.away_team_id].abbr} @ {teams[g.home_team_id].abbr}"
     return {"ticker": mk.ticker, "event_ticker": mk.event_ticker, "series": mk.series, "game_id": mk.game_id, "game_label": label,
             "kind": mk.kind, "market": mk.market, "stat": mk.stat, "stat_label": STAT_NAME.get(mk.stat) if mk.stat else None,
@@ -51,6 +50,30 @@ def _sync(s) -> dict:
             "note": f"Observations are polled about every {every} minutes while games are upcoming. This is not a real-time feed."}
 
 
+KALSHI_NOTES = ["'First observed' is this system's first observation today, not an official opening price.",
+                "Price is the bid/ask midpoint when both exist, otherwise the last traded price.",
+                "A price change is an observation. It does not show why the market moved and is not evidence of the outcome."]
+
+
+@api.get("/kalshi/summary")
+def kalshi_summary(date: str | None = None):
+    """Sync status and contract counts for a slate, for pages that show only those (no observation is read).
+    Counts are the same as an unfiltered `/kalshi/markets?date=` response."""
+    d = _date(date)
+    with session_scope() as s:
+        teams = {t.id: t for t in s.scalars(select(Team))}
+        games = {g.id: g for g in s.scalars(select(Game).where(Game.game_date == d))}
+        by = dict(s.execute(select(KalshiMarket.interpretation, func.count()).where(KalshiMarket.game_id.in_(list(games) or ["-"]))
+                            .group_by(KalshiMarket.interpretation)).all())
+        gids = set(s.scalars(select(KalshiMarket.game_id).where(KalshiMarket.game_id.in_(list(games) or ["-"])).distinct()))
+        total = sum(by.values())
+        counts = {"total": total, "normalized": by.get("normalized", 0), "unsupported": by.get("unsupported", 0),
+                  "unmatched": by.get("unmatched", 0)}
+        events = sorted((g.id, f"{teams[g.away_team_id].abbr} @ {teams[g.home_team_id].abbr}") for g in games.values() if g.id in gids)
+        return {"date": d, "sync": _sync(s), "counts": counts, "total": total,
+                "events": [{"game_id": a, "label": b} for a, b in events], "notes": KALSHI_NOTES}
+
+
 @api.get("/kalshi/markets")
 def kalshi_markets(date: str | None = None, game_id: str | None = None, kind: str | None = None, market: str | None = None,
                    interpretation: str | None = None, q: str | None = None, player_id: int | None = None,
@@ -76,10 +99,10 @@ def kalshi_markets(date: str | None = None, game_id: str | None = None, kind: st
             if q:
                 ql = q.lower()[:60]
                 mks = [m for m in mks if ql in (m.title or "").lower() or ql in (m.player_name or "").lower()]
-            snaps = kalshi.snapshots_for(s, [m.ticker for m in mks])
-            return [_market_row(m, snaps[m.ticker], teams, games, now) for m in mks]
-        # Building every row reads every stored observation for the slate. Reuse it for up to a minute, and only
-        # while no new observation has arrived, so movement windows are never more than a minute old.
+            mvs = kalshi.movement_many(s, [m.ticker for m in mks], now)
+            return [_market_row(m, *mvs[m.ticker], teams, games) for m in mks]
+        # Movement is aggregated in the database (no observation is loaded into Python). Reuse the rows for up to a
+        # minute, and only while no new observation has arrived, so movement windows are never more than a minute old.
         ck = (d, game_id, kind, market, interpretation, (q or "").lower()[:60], player_id, now.replace(second=0, microsecond=0),
               s.scalar(select(func.max(KalshiSnapshot.id))), s.scalar(select(func.count()).select_from(KalshiMarket)))
         if ck not in _KALSHI_ROWS:
@@ -99,9 +122,7 @@ def kalshi_markets(date: str | None = None, game_id: str | None = None, kind: st
         events = sorted({(r["game_id"], r["game_label"]) for r in rows if r["game_label"]})
         return {"date": d, "sync": _sync(s), "counts": counts, "events": [{"game_id": a, "label": b} for a, b in events],
                 "items": rows[offset:offset + limit], "total": len(rows),
-                "notes": ["'First observed' is this system's first observation today, not an official opening price.",
-                          "Price is the bid/ask midpoint when both exist, otherwise the last traded price.",
-                          "A price change is an observation. It does not show why the market moved and is not evidence of the outcome."]}
+                "notes": KALSHI_NOTES}
 
 
 @api.get("/kalshi/markets/{ticker}")
@@ -114,7 +135,7 @@ def kalshi_market_detail(ticker: str):
         teams = {t.id: t for t in s.scalars(select(Team))}
         g = s.get(Game, mk.game_id)
         snaps = kalshi.snapshots_for(s, [mk.ticker])[mk.ticker]
-        row = _market_row(mk, snaps, teams, {g.id: g} if g else {}, now)
+        row = _market_row(mk, kalshi.movement(snaps, now), snaps[-1] if snaps else None, teams, {g.id: g} if g else {})
         series = [{"at": x.observed_at, "price": kalshi.price_of(x), "yes_bid": x.yes_bid, "yes_ask": x.yes_ask,
                    "last_price": x.last_price, "spread": None if x.yes_bid is None or x.yes_ask is None else round(x.yes_ask - x.yes_bid, 4),
                    "volume": x.volume, "open_interest": x.open_interest, "status": x.status} for x in snaps]

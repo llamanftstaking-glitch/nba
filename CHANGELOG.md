@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.8.2 — 2026-11-29 (perf: Kalshi market watch no longer loads every observation)
+* Owner report: the home page stayed on "Loading the slate… The server has not answered yet" on a 10-game day.
+  `/command-center` itself was fast; the home page also asked `/kalshi/markets?limit=1` just for the sync time and
+  counts, and that endpoint loaded every stored Kalshi observation of the slate as ORM objects and computed movement
+  in Python, rebuilt every minute and after every poll. On Server M this starved the API process.
+* New `GET /kalshi/summary?date=` (`date`, `sync`, `counts`, `total`, `events`, `notes`): SQL counts on the slate's
+  contracts plus the same sync status and notes; reads no observation. The home page uses it.
+* `/kalshi/markets` rows now come from `kalshi.movement_many()`: per-contract aggregates in SQL (latest observation,
+  observation counts, extremes, first priced observation today, the observation in force at each window cutoff) and
+  only those referenced rows are read; prices are still derived by `price_of` in Python, so rounding and field
+  names are unchanged. "First observed" stays our first observation, not an opening price; polling is not
+  real-time. The one-contract detail endpoint still reads its own history.
+* Migration 0008: index `ix_kalshi_snapshots_ticker_id` on `kalshi_snapshots (ticker, id)` (additive).
+* Measured on a copy of the development database (5,664 contracts on the 2026-11-29 slate, 344,812 observations of
+  them: the one real poll plus synthetic bench-only polls, every 5 minutes for about 8 hours): old row computation
+  6.3–6.5 s and 869 MB peak process memory; new 0.63–0.75 s and 136 MB; `/kalshi/summary` 0.01–0.11 s. All 5,664
+  movement results identical to the old computation. Bench copy only; nothing synthetic was written to a kept database.
+* TESTED: backend 171 passed (new `test_kalshi_scale.py`: SQL movement equals the Python computation field by field
+  over 60 synthetic contracts with more than 2,000 observations at five clock positions, plus summary = list counts); web
+  typecheck, lint, build; browser smoke against the mock 3697 passed, 0 failed. NOT VERIFIED: timings on Server M.
+
 ## 0.8.1 — 2026-11-27 (picks read like a betting board; page load fix)
 * Risk policy `gizer-risk-1.3` (owner decision D-041). Owner: "all we saw was a bunch of unders when there are
   clearly better picks"; picks should look like a sportsbook board and be broken down by combinations. Cause found on

@@ -2,6 +2,7 @@ import type {
   InjuryChangesResponse,
   KalshiMarketDetail,
   KalshiMarketsResponse,
+  KalshiSummaryResponse,
   MinutesResponse,
   PlayerMinutesResponse,
   AveragesResponse,
@@ -251,6 +252,7 @@ export const api = {
 
   // Core Intelligence V1
   kalshiMarkets: (p: KalshiFilters, signal?: AbortSignal) => get<KalshiMarketsResponse>("/kalshi/markets", p, signal),
+  kalshiSummary: (date?: string) => get<KalshiSummaryResponse>("/kalshi/summary", { date }),
   kalshiMarket: (ticker: string) => get<KalshiMarketDetail>(`/kalshi/markets/${encodeURIComponent(ticker)}`),
   minutes: (p: MinutesFilters) => get<MinutesResponse>("/minutes", p),
   playerMinutes: (id: string | number) => get<PlayerMinutesResponse>(`/players/${id}/minutes`),

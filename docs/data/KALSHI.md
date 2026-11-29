@@ -43,6 +43,11 @@ Reference price = bid/ask midpoint when both exist, otherwise last trade. Report
 official open), current, change since first, high, low, spread, and change over 5 / 15 / 30 / 60 minutes and
 3 hours (null when no observation that old exists). No cause is attributed to any move.
 
+For the slate list (`GET /kalshi/markets`) these figures are aggregated in the database per contract
+(`kalshi.movement_many`, same definitions as `kalshi.movement`, equivalence tested); only the referenced
+observations are read. Pages that need only the sync status and counts use `GET /kalshi/summary?date=`, which reads
+no observation (0.8.2).
+
 ## Separation of roles
 Kalshi defines which contracts exist and what they cost. GIZER's models produce the forecast. No model reads a
 market price. Break-even comes from the contract; probability comes from the model; they are stored and shown

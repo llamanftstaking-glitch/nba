@@ -169,6 +169,10 @@ exceptions are listed in §8.
 
 ## 7. Backend recommendations for the Kalshi page (not implemented; out of scope)
 
+_Update 0.8.2 (2026-11-29): B7 is done (`/kalshi/summary`, used by the home page; the Kalshi page itself still
+waits for the list for its sync line). B1/B2 are superseded: list movement is aggregated in SQL with a
+`(ticker, id)` index (migration 0008). B3–B6 and B8 remain open._
+
 The frontend now tells the truth about a slow list; it does not make the list faster. From
 `05-KALSHI-PAGE-DIAGNOSIS.md`, in order of effect:
 
