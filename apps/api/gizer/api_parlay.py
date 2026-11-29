@@ -1,0 +1,616 @@
+"""Parlay Pro API (0.9.0): slate, per-game market board, player research, cross-book comparison, research slips and
+scanners. Research and paper testing only.
+
+Rules kept here, not only in documentation:
+* Model numbers come only from the latest edition's Selection rows (the forecast of record). A market without a
+  matching selection shows `model: null`; no probability is computed on the fly.
+* `combined_quote` is always null with label "UNAVAILABLE": no verified combined price exists, and leg prices are
+  never multiplied into one.
+* DraftKings lines without a side label are shown as unlabelled pairs, never as over/under.
+* Observations are polled by our server; nothing here is real-time.
+"""
+from __future__ import annotations
+
+from datetime import date as date_cls
+from datetime import timedelta
+
+from fastapi import Depends, Query, Request
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import func, select, text
+
+from . import history as H
+from . import ingestion
+from . import markets as MK
+from . import modeling as M
+from . import scanners as SC
+from .api import ApiError, BuilderBody, View, _date, api, builder_evaluate, cfg, edition_ref
+from .db import (Game, LiveGame, MarketObservation, ModelVersion, ParlaySlip, Player, Prediction, ProviderCall, Selection,
+                 session_scope, utcnow)
+from .lineups import lineup_status_map
+from .research import MARKET_STAT, QUALIFIED, STAT_LABEL, STAT_NAME
+from .security import Principal, audit, client_ip, current_user, require_owner
+
+BOOKS = ("Kalshi", "DraftKings", "FanDuel", "Fanatics")
+CATEGORIES = [
+    ("popular", "Popular", ["pts", "reb", "ast", "fg3m", "pra"]),
+    ("points", "Points", ["pts"]), ("rebounds", "Rebounds", ["reb"]), ("assists", "Assists", ["ast"]),
+    ("threes", "Threes", ["fg3m"]), ("pra", "Points + rebounds + assists", ["pra"]),
+    ("combos", "Combinations", ["pr", "pa", "ra", "pra"]),
+    ("defense", "Steals, blocks, turnovers", ["stl", "blk", "tov"]),     # additive (not in the shared contract list)
+    ("game", "Game lines", []),
+    ("alternates", "Alternate lines", list(M.PLAYER_STATS)),
+]
+CAT = {c[0]: c for c in CATEGORIES}
+UNAVAILABLE = "UNAVAILABLE"
+NOT_REALTIME = "Observations come from our server polling each source on a schedule; they are not real-time."
+
+
+def _odds_api_connected() -> bool:
+    return bool(cfg.odds_api_key)
+
+
+def providers_status(s) -> list[dict]:
+    last_obs = dict(s.execute(select(MarketObservation.provider, func.max(MarketObservation.observed_at))
+                              .group_by(MarketObservation.provider)).all())
+    last_ok = dict(s.execute(select(ProviderCall.provider, func.max(ProviderCall.called_at)).where(ProviderCall.ok.is_(True))
+                             .group_by(ProviderCall.provider)).all())
+    dk_on = cfg.espn_enabled and cfg.espn_dk_enabled
+    oa = _odds_api_connected()
+    return [
+        {"name": "Kalshi", "provider": "kalshi", "connected": cfg.kalshi_enabled, "last_observed_at": last_obs.get("kalshi"),
+         "last_success_at": last_ok.get("kalshi"),
+         "note": "Public exchange market data, read-only. Polled every few minutes while games are upcoming."},
+        {"name": "DraftKings (via ESPN public data)", "provider": "espn_dk", "connected": dk_on,
+         "last_observed_at": last_obs.get("espn_dk"), "last_success_at": last_ok.get("espn_dk"),
+         "note": "ESPN's public listing of DraftKings markets: unofficial, may change or stop without notice. Milestones "
+                 "(N+) are one-sided; paired 'Total' lines carry no side label and are shown unlabelled."},
+        {"name": "FanDuel", "provider": "oddsapi", "connected": oa, "last_observed_at": last_obs.get("oddsapi") if oa else None,
+         "last_success_at": last_ok.get("oddsapi") if oa else None,
+         "note": ("Via The Odds API free tier, fetched on demand per game within the monthly credit cap." if oa
+                  else "Not connected: no Odds API key is configured.")},
+        {"name": "Fanatics", "provider": None, "connected": False, "last_observed_at": None, "last_success_at": None,
+         "note": "Not connected: no free source is available."},
+    ]
+
+
+def _latest_open_counts(s, game_ids: list[str]) -> dict[tuple[str, str], int]:
+    if not game_ids:
+        return {}
+    rows = s.execute(text(
+        "select game_id, book, count(distinct provider_market_id) from ("
+        " select distinct on (provider, provider_market_id, side) game_id, book, provider_market_id, status"
+        " from market_observations where game_id = any(:g) order by provider, provider_market_id, side, id desc) x"
+        " where status = 'open' group by game_id, book"), {"g": list(game_ids)}).all()
+    return {(r[0], r[1]): int(r[2]) for r in rows}
+
+
+def _team(t) -> dict:
+    return {"team_id": t.id, "abbr": t.abbr, "name": t.name, "logo_url": t.logo_url}
+
+
+# ---------------------------------------------------------------- slate
+@api.get("/parlay/slate")
+def parlay_slate(date: str | None = None):
+    d = _date(date)
+    with session_scope() as s:
+        v = View(s, d)
+        lus = lineup_status_map(s, [g.id for g in v.games])
+        live = {lg.game_id: lg for lg in s.scalars(select(LiveGame).where(LiveGame.game_id.in_([g.id for g in v.games])))} if v.games else {}
+        counts = _latest_open_counts(s, [g.id for g in v.games])
+        oa = _odds_api_connected()
+        games = []
+        for g in v.games:
+            lg = live.get(g.id)
+            sides = {}
+            for side, tid, pts in (("home", g.home_team_id, g.home_points), ("away", g.away_team_id, g.away_points)):
+                score = pts if pts is not None else (getattr(lg, f"{side}_score") if lg is not None else None)
+                sides[side] = {**_team(v.teams[tid]), "score": score}
+            games.append({
+                "game_id": g.id, "label": v.game_label(g), "tipoff_utc": g.tipoff_utc,
+                "status": (lg.status if lg is not None and g.status != "final" else g.status),
+                "home": sides["home"], "away": sides["away"],
+                "lineup_status": {side: (lus[(g.id, tid)].status if (g.id, tid) in lus else "unknown")
+                                  for side, tid in (("home", g.home_team_id), ("away", g.away_team_id))},
+                "providers": {"Kalshi": counts.get((g.id, "Kalshi"), 0), "DraftKings": counts.get((g.id, "DraftKings"), 0),
+                              "FanDuel": counts.get((g.id, "FanDuel"), 0) if oa else None, "Fanatics": None},
+                "observed_at": lg.observed_at if lg is not None else None})
+        return {"date": d, "games": games, "providers": providers_status(s), "edition": edition_ref(v.latest),
+                "notes": [NOT_REALTIME, "Provider counts are listed markets currently open in our latest observation."]}
+
+
+# ---------------------------------------------------------------- per-game market board
+def _model(x: Selection | None, inv: dict) -> dict | None:
+    if x is None or x.prob is None:
+        return None
+    return {"prob": x.prob, "prob_low": x.prob_low, "prob_high": x.prob_high, "projection": x.projection,
+            "classification": "invalidated" if x.id in inv else x.classification, "side": x.side, "line": x.line,
+            "book": x.book, "breakeven": x.breakeven, "evidence_score": x.evidence_score, "selection_id": x.id,
+            "main_line": (x.evidence or {}).get("main_line")}
+
+
+def _book_view(obs: list[MarketObservation]) -> dict:
+    """Latest open observations of one book for one player and stat, as lines with side prices."""
+    lines: dict[float, dict] = {}
+    unl: dict[float, list] = {}
+    observed = None
+    for o in obs:
+        observed = o.observed_at if observed is None or o.observed_at > observed else observed
+        if o.status != "open":
+            continue
+        if o.side == "unlabelled":     # the two items of one pair share the id prefix (":u1" / ":u2")
+            unl.setdefault(o.provider_market_id.rsplit(":", 1)[0], []).append(
+                {"price_american": o.price_american, "observation_id": o.id, "threshold": o.threshold})
+            continue
+        if o.interpretation != "normalized":
+            continue
+        ln = MK.line_of(o)
+        if ln is None:
+            continue
+        slot = lines.setdefault(ln, {"line": ln, "threshold": o.threshold, "comparator": o.comparator, "contract": o.contract,
+                                     "over": None, "under": None, "observation_ids": {}})
+        side = {"yes": "over", "no": "under"}.get(o.side, o.side)
+        if side in ("over", "under"):
+            slot[side] = o.price_american
+            slot["observation_ids"][side] = o.id
+    main = None
+    priced = [x for x in lines.values() if x["over"] is not None]
+    if priced:
+        main = min(priced, key=lambda x: (abs(1 / MK.decimal_from_american(x["over"]) - 0.5), x["line"]))
+    return {"main_line": main, "n_lines": len(lines), "lines": sorted(lines.values(), key=lambda x: x["line"]),
+            "observed_at": observed,
+            "unlabelled_pairs": [{"threshold": ths[0] if len(ths) == 1 else None, "thresholds": ths,
+                                  "prices": [p["price_american"] for p in ps],
+                                  "observation_ids": [p["observation_id"] for p in ps], "note": MK.UNLABELLED_NOTE}
+                                 for ps in unl.values()
+                                 for ths in [sorted({p["threshold"] for p in ps if p["threshold"] is not None})]]}
+
+
+def game_markets_data(s, game_id: str, category: str = "popular") -> dict:
+    if category not in CAT:
+        raise ApiError(422, "invalid_request", f"category must be one of {[c[0] for c in CATEGORIES]}")
+    g = s.get(Game, game_id)
+    if g is None:
+        raise ApiError(404, "not_found", "Game not found.")
+    v = View(s, g.game_date)
+    sels = [x for x in v.selections() if x.game_id == g.id]
+    sel_by: dict[tuple, Selection] = {}
+    for x in sels:
+        if x.subject_type == "player":
+            sel_by.setdefault((x.subject_id, x.market, x.book, x.line, x.side), x)
+    obs = [o for o in MK.latest_for_game(s, g.id) if o.player_id is not None and o.stat in M.PLAYER_STATS]
+    grouped: dict[tuple, dict[str, list]] = {}
+    for o in obs:
+        grouped.setdefault((o.player_id, o.stat), {}).setdefault(o.book, []).append(o)
+    for x in sels:  # a selection whose quote has no observation row (e.g. owner-entered) still appears
+        if x.subject_type == "player" and x.market in MARKET_STAT:
+            grouped.setdefault((x.subject_id, MARKET_STAT[x.market]), {})
+    counts = {c[0]: 0 for c in CATEGORIES}
+    for (_, st) in grouped:
+        for cid, _, stats in CATEGORIES:
+            if st in stats:
+                counts[cid] += 1
+    n_game = len([x for x in sels if x.subject_type != "player"])
+    counts["game"] = n_game
+    out_players: dict[int, dict] = {}
+    pids = {pid for pid, _ in grouped}
+    players = {p.id: p for p in s.scalars(select(Player).where(Player.id.in_(pids)))} if pids else {}
+    lus = lineup_status_map(s, [g.id])
+    inj = {i.player_id: i for i in ingestion.latest_injuries(s) if i.player_id}
+    wanted = CAT[category][2]
+    for (pid, st), books in grouped.items():
+        if st not in wanted:
+            continue
+        pl = players.get(pid)
+        if pl is None:
+            continue
+        market = f"player_{st}"
+        bv = {b: _book_view(xs) for b, xs in books.items()}
+        # main line: the edition's main-line selection (chosen from prices only), else the price closest to even
+        main_sel = next((x for x in sorted((x for x in sels if x.subject_type == "player" and x.subject_id == pid
+                                            and x.market == market and (x.evidence or {}).get("main_line")),
+                                           key=lambda x: (x.side != "over", x.book != "DraftKings", x.id))), None)
+        main = None
+        if main_sel is not None:
+            src = bv.get(main_sel.book, {}).get("lines", [])
+            slot = next((ln for ln in src if ln["line"] == main_sel.line), None)
+            main = {"threshold": main_sel.line, "book": main_sel.book,
+                    "side_prices": {"over": slot["over"] if slot else (main_sel.price_american if main_sel.side == "over" else None),
+                                    "under": slot["under"] if slot else (main_sel.price_american if main_sel.side == "under" else None)}}
+        else:
+            for b in ("DraftKings", "Kalshi", "FanDuel"):
+                ml = (bv.get(b) or {}).get("main_line")
+                if ml:
+                    main = {"threshold": ml["line"], "book": b, "side_prices": {"over": ml["over"], "under": ml["under"]}}
+                    break
+        sel = None
+        if main is not None:
+            sel = (sel_by.get((pid, market, main["book"], main["threshold"], "over"))
+                   or sel_by.get((pid, market, main["book"], main["threshold"], "under")))
+        tid = pl.team_id if pl.team_id in (g.home_team_id, g.away_team_id) else None
+        snap = lus.get((g.id, tid))
+        role = None
+        if snap is not None:
+            role = next((("starter" if p_["role"] == "starter" else "bench") for p_ in snap.players
+                         if p_["player_id"] == pid and p_["role"] != "unavailable"), None)
+        entry = {"market": market, "stat": st, "label": STAT_NAME[st], "short": STAT_LABEL[st], "main_line": main,
+                 "books": {b: {"provider_label": MK.PROVIDER_LABEL.get("espn_dk" if b == "DraftKings" else "kalshi" if b == "Kalshi"
+                                                                         else "oddsapi", b),
+                               "main_line": x["main_line"], "n_lines": x["n_lines"], "observed_at": x["observed_at"],
+                               "unlabelled_pairs": x["unlabelled_pairs"]} for b, x in bv.items()},
+                 "selection_id": sel.id if sel else None, "model": _model(sel, v.inv_sel)}
+        if category == "alternates":
+            ladder = []
+            for b, x in bv.items():
+                for ln in x["lines"]:
+                    s_ = sel_by.get((pid, market, b, ln["line"], "over")) or sel_by.get((pid, market, b, ln["line"], "under"))
+                    ladder.append({**{k: ln[k] for k in ("line", "threshold", "comparator", "over", "under", "observation_ids")},
+                                   "book": b, "selection_id": s_.id if s_ else None, "model": _model(s_, v.inv_sel)})
+            entry["ladder"] = sorted(ladder, key=lambda r: (r["line"], r["book"]))
+        row = out_players.setdefault(pid, {
+            "player_id": pid, "name": pl.name, "team_abbr": v.teams[tid].abbr if tid in v.teams else None,
+            "headshot_url": pl.headshot_url, "lineup_status": {"status": snap.status if snap else "unknown", "role": role},
+            "injury_status": inj[pid].status if pid in inj else None, "markets": []})
+        row["markets"].append(entry)
+    order = {st: i for i, st in enumerate(M.PLAYER_STATS)}
+    plist = sorted(out_players.values(), key=lambda r: (r["team_abbr"] or "", -len(r["markets"]), r["name"]))
+    for r in plist:
+        r["markets"].sort(key=lambda m: order.get(m["stat"], 99))
+    game_markets = None
+    if category == "game":
+        game_markets = []
+        for x in sorted((x for x in sels if x.subject_type != "player" and (x.evidence or {}).get("main_line")),
+                        key=lambda x: (x.market, x.book or "", x.side)):
+            game_markets.append({"market": x.market, "side": x.side, "line": x.line, "price_american": x.price_american,
+                                 "book": x.book, "label": (x.evidence or {}).get("market_label"), "selection_id": x.id,
+                                 "model": _model(x, v.inv_sel)})
+    return {"game_id": g.id, "label": v.game_label(g), "status": g.status, "tipoff_utc": g.tipoff_utc, "category": category,
+            "categories": [{"id": c, "label": lab, "available": counts[c] > 0, "count": counts[c]} for c, lab, _ in CATEGORIES],
+            "players": plist, "game_markets": game_markets, "edition_id": v.game_edition.get(g.id),
+            "notes": [NOT_REALTIME,
+                      "Model numbers are the latest edition's estimates for that exact line; a market without one shows none.",
+                      "DraftKings milestones (N+) are one-sided; there is no under price for them.",
+                      "Paper research only; nothing here is a wagering recommendation."]}
+
+
+@api.get("/parlay/games/{game_id}/markets")
+def parlay_game_markets(game_id: str, category: str = "popular"):
+    with session_scope() as s:
+        return game_markets_data(s, game_id, category)
+
+
+# ---------------------------------------------------------------- player research
+def _stat(stat: str | None) -> str:
+    st = stat or "pts"
+    if st not in M.PLAYER_STATS:
+        raise ApiError(422, "invalid_request", f"stat must be one of {list(M.PLAYER_STATS)}")
+    return st
+
+
+@api.get("/parlay/players/{player_id}/research")
+def parlay_player_research(player_id: int, stat: str | None = None):
+    st = _stat(stat)
+    with session_scope() as s:
+        pl = s.get(Player, player_id)
+        if pl is None:
+            raise ApiError(404, "not_found", "Player not found.")
+        today = ingestion.today_et()
+        from .db import Team
+        teams = {t.id: t for t in s.scalars(select(Team))}
+        df = H.player_frame(s, player_id)
+        from .providers import season_for_date
+        season = season_for_date(today)
+
+        def win(sub, label):
+            if not len(sub):
+                return {"window": label, "mean": None, "n": 0}
+            return {"window": label, "mean": round(float(sub[st].mean()), 2), "n": int(len(sub)),
+                    "min": float(sub[st].min()), "max": float(sub[st].max())}
+        windows = [win(df.tail(5), "L5"), win(df.tail(10), "L10"), win(df.tail(20), "L20"),
+                   win(df[df["season"] == season] if len(df) else df, "season")] if len(df) else \
+            [{"window": w, "mean": None, "n": 0} for w in ("L5", "L10", "L20", "season")]
+        log = []
+        for r in (df.iloc[::-1].head(20).itertuples() if len(df) else []):
+            log.append({"game_id": r.game_id, "date": r.date, "opp_abbr": teams[r.opp_team_id].abbr if r.opp_team_id in teams else None,
+                        "is_home": bool(r.is_home), "min": r.min, "value": int(getattr(r, st)),
+                        "starter": None if r.starter is None or r.starter != r.starter else bool(r.starter)})
+        usage = None
+        if len(df) and "usage" in df and df["usage"].tail(10).notna().any():
+            usage = {"l10_mean": round(float(df["usage"].tail(10).dropna().mean()), 1), "n": int(df["usage"].tail(10).notna().sum())}
+        g = s.scalar(select(Game).where(Game.game_date >= today, Game.status.in_(("scheduled", "live")),
+                                        (Game.home_team_id == pl.team_id) | (Game.away_team_id == pl.team_id))
+                     .order_by(Game.game_date, Game.tipoff_utc).limit(1)) if pl.team_id else None
+        minutes = None
+        if g is not None:
+            try:
+                from .minutes import slate_minutes
+                mm = slate_minutes(s, g.game_date, player_id=player_id)
+                if mm["items"]:
+                    it = mm["items"][0]
+                    minutes = {k: it.get(k) for k in ("proj_min", "band_low", "band_high", "classification", "tier", "l5", "l10")
+                               if k in it} | {"model": mm.get("model"), "uncertainty": mm.get("uncertainty")}
+            except Exception:
+                minutes = None
+        inj = next((i for i in ingestion.latest_injuries(s) if i.player_id == player_id), None)
+        lineup = None
+        model = None
+        sels_out = []
+        if g is not None:
+            snap = lineup_status_map(s, [g.id]).get((g.id, pl.team_id))
+            if snap is not None:
+                role = next((p_["role"] for p_ in snap.players if p_["player_id"] == player_id), None)
+                lineup = {"status": snap.status, "role": role, "verified_at": snap.verified_at,
+                          "note": None if snap.status == "confirmed" else "Projected lineups are not official."}
+            pred = s.scalar(select(Prediction).where(Prediction.game_id == g.id, Prediction.subject_type == "player",
+                                                     Prediction.subject_id == player_id, Prediction.stat == st)
+                            .order_by(Prediction.id.desc()).limit(1))
+            if pred is not None:
+                mv = s.get(ModelVersion, pred.model_version_id)
+                model = {"projection": round(pred.mean, 2), "p10": pred.p10, "p50": pred.p50, "p90": pred.p90,
+                         "interval": "80% predictive interval (10th to 90th percentile)", "edition_key": pred.edition_key,
+                         "created_at": pred.created_at,
+                         "model": {"name": mv.name, "version": mv.version, "status": mv.status} if mv else None,
+                         "note": None if mv and mv.status == "production" else
+                         "This model family is a candidate (did not pass the promotion gate): research only, cannot qualify."}
+            v = View(s, g.game_date)
+            for x in v.selections():
+                if x.game_id == g.id and x.subject_id == player_id and x.market == f"player_{st}":
+                    sels_out.append({"selection_id": x.id, "side": x.side, "line": x.line, "book": x.book,
+                                     "price_american": x.price_american, **(_model(x, v.inv_sel) or {"prob": None})})
+            sels_out.sort(key=lambda r: (r["line"] or 0, r["book"] or "", r["side"]))
+        hist = list(s.scalars(select(MarketObservation).where(MarketObservation.player_id == player_id,
+                                                              MarketObservation.stat == st)
+                              .order_by(MarketObservation.id.desc()).limit(200)))
+        missed = H.missed_games(s, player_id, limit=20)
+        return {"player": {"player_id": pl.id, "name": pl.name, "team_abbr": teams[pl.team_id].abbr if pl.team_id in teams else None,
+                           "headshot_url": pl.headshot_url, "position": pl.position},
+                "stat": st, "label": STAT_NAME[st], "averages": windows,
+                "definition": H.DEFINITION, "missed_games": {"n_listed": len(missed), "recent": missed[:5]},
+                "game_log": log, "next_game": None if g is None else {"game_id": g.id, "date": g.game_date, "tipoff_utc": g.tipoff_utc},
+                "minutes": minutes, "usage": usage,
+                "usage_note": None if usage else "No usage rate is held for this player's recent games.",
+                "availability": None if inj is None else {"status": inj.status, "detail": inj.detail, "source": inj.provider,
+                                                          "source_published_at": inj.source_published_at, "ingested_at": inj.ingested_at},
+                "lineup": lineup, "model": model, "selections": sels_out,
+                "market_history": [MK.obs_dict(o) for o in hist],
+                "notes": [H.CAVEAT, NOT_REALTIME]}
+
+
+# ---------------------------------------------------------------- compare across books
+@api.get("/parlay/compare")
+def parlay_compare(game_id: str, stat: str, player_id: int | None = None, history: int = Query(60, ge=0, le=300)):
+    with session_scope() as s:
+        g = s.get(Game, game_id)
+        if g is None:
+            raise ApiError(404, "not_found", "Game not found.")
+        game_market = stat in ("spread", "total", "moneyline")
+        if not game_market:
+            _stat(stat)
+            if player_id is None:
+                raise ApiError(422, "invalid_request", "player_id is required for a player statistic.")
+            q = select(MarketObservation).where(MarketObservation.game_id == g.id, MarketObservation.player_id == player_id,
+                                                MarketObservation.stat == stat)
+        else:
+            q = select(MarketObservation).where(MarketObservation.game_id == g.id, MarketObservation.market == stat,
+                                                MarketObservation.player_id.is_(None))
+        rows = list(s.scalars(q.order_by(MarketObservation.id)))
+        prov = {p["name"].split(" (")[0]: p for p in providers_status(s)}
+        books = []
+        for b in BOOKS:
+            xs = [o for o in rows if o.book == b]
+            latest: dict[tuple, MarketObservation] = {}
+            for o in xs:
+                latest[(o.provider_market_id, o.side)] = o
+            cur = sorted((o for o in latest.values() if o.status == "open"),
+                         key=lambda o: (MK.line_of(o) is None, MK.line_of(o) or 0, o.side))
+            missing = []
+            p = prov.get(b) or {}
+            if not p.get("connected"):
+                missing.append(p.get("note") or f"{b}: not connected.")
+            elif not xs:
+                missing.append(f"No {b} observation stored for this market.")
+            if any(o.side == "unlabelled" for o in cur):
+                missing.append("Some lines carry no side label; they are not shown as over or under.")
+            if b == "DraftKings" and cur and all(o.contract == "milestone" or o.side == "unlabelled" for o in cur):
+                missing.append("DraftKings milestones are one-sided (N or more); no under price exists for them.")
+            books.append({"book": b, "provider_label": p.get("name", b), "connected": bool(p.get("connected")),
+                          "latest": [MK.obs_dict(o) for o in cur],
+                          "observed_at": max((o.observed_at for o in xs), default=None),
+                          "history": [MK.obs_dict(o) for o in xs[-history:]] if history else [],
+                          "threshold_changes": [MK.obs_dict(o) for o in xs if o.change == "threshold"][-50:],
+                          "rules_text": sorted({o.rules_text for o in xs if o.rules_text})[:3],
+                          "availability": "connected" if p.get("connected") else "not connected",
+                          "missing": missing})
+        return {"game_id": g.id, "player_id": player_id, "stat": stat, "books": books,
+                "combined_quote": None, "combined_quote_label": UNAVAILABLE,
+                "notes": [NOT_REALTIME, "Each book's prices are shown separately; no combined or averaged price is computed.",
+                          "Prices are what each source listed; GIZER's model never reads them as inputs."]}
+
+
+# ---------------------------------------------------------------- slip evaluation
+class SlipLeg(BaseModel):
+    selection_id: int | None = Field(default=None, ge=1)
+    market_observation_id: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def _one(self):
+        if (self.selection_id is None) == (self.market_observation_id is None):
+            raise ValueError("each leg needs exactly one of selection_id or market_observation_id")
+        return self
+
+
+class SlipBody(BaseModel):
+    legs: list[SlipLeg] = Field(min_length=1, max_length=6)
+
+
+def _resolve_observation(s, o: MarketObservation, cache: dict) -> tuple[Selection | None, str | None]:
+    if o.side == "unlabelled":
+        return None, "This line carries no side label from the source; it cannot be evaluated as over or under."
+    if o.interpretation != "normalized":
+        return None, f"This listing is not interpreted ({o.interpretation}); it cannot be evaluated."
+    if o.stat is None or o.player_id is None:
+        return None, "Only player-statistic observations can be matched to an evaluated selection here; use selection_id for game markets."
+    side = {"yes": "over", "no": "under"}.get(o.side, o.side)
+    line = MK.line_of(o)
+    market = f"player_{o.stat}"
+    if o.game_id not in cache:
+        g = s.get(Game, o.game_id)
+        eid = s.scalar(select(func.max(Selection.edition_id)).where(Selection.game_id == o.game_id)) if g else None
+        cache[o.game_id] = list(s.scalars(select(Selection).where(Selection.game_id == o.game_id, Selection.edition_id == eid))) if eid else []
+    x = next((x for x in cache[o.game_id] if x.market == market and x.subject_id == o.player_id and x.side == side
+              and x.line == line and x.book == o.book), None)
+    if x is None:
+        return None, ("No evaluated selection in the latest edition matches this observation; no model probability is "
+                      "computed on the fly.")
+    return x, None
+
+
+def evaluate_slip(s, body: SlipBody) -> dict:
+    cache: dict = {}
+    legs, sels, reasons = [], [], []
+    for i, leg in enumerate(body.legs, 1):
+        x, why = None, None
+        if leg.selection_id is not None:
+            x = s.get(Selection, leg.selection_id)
+            if x is None:
+                raise ApiError(404, "not_found", f"Leg {i}: selection not found.")
+        else:
+            o = s.get(MarketObservation, leg.market_observation_id)
+            if o is None:
+                raise ApiError(404, "not_found", f"Leg {i}: market observation not found.")
+            x, why = _resolve_observation(s, o, cache)
+        info = {"leg": i, "input": leg.model_dump(exclude_none=True), "resolved": x is not None, "reason": why}
+        if x is not None:
+            latest = s.scalar(select(func.max(Selection.edition_id)).where(Selection.game_id == x.game_id))
+            mv = s.get(ModelVersion, x.model_version_id) if x.model_version_id else None
+            ev = x.evidence or {}
+            info.update(selection_id=x.id, label=ev.get("market_label"), game_id=x.game_id, game_label=ev.get("game_label"),
+                        market=x.market, subject_id=x.subject_id, subject_name=x.subject_name, team_id=x.team_id,
+                        side=x.side, line=x.line, book=x.book, price_american=x.price_american, prob=x.prob,
+                        prob_low=x.prob_low, prob_high=x.prob_high, classification=x.classification,
+                        model_status=mv.status if mv else None, superseded=x.edition_id != latest)
+            if x.edition_id != latest:
+                info["reason"] = "A later edition has re-evaluated this game; this selection is not the forecast of record."
+            if x.prob is None:
+                reasons.append(f"Leg {i} has no model probability.")
+            elif mv is None or mv.status != "production":
+                reasons.append(f"Leg {i}'s model is not a validated production model.")
+            sels.append(x)
+        else:
+            reasons.append(f"Leg {i}: {why}")
+        legs.append(info)
+    if len({x.id for x in sels}) != len(sels):
+        raise ApiError(422, "invalid_request", "The same selection appears twice.")
+    ev = None
+    if sels:
+        ev = builder_evaluate(BuilderBody(selection_ids=[x.id for x in sels]))
+        if not ev.get("reliable"):
+            reasons.append("The dependency model does not apply reliably to these legs (see warnings).")
+    dep = {"same_game": [], "same_team": [], "same_player": []}
+    for key, fn in (("same_game", lambda x: x.game_id), ("same_team", lambda x: x.team_id),
+                    ("same_player", lambda x: x.subject_id if x.subject_type == "player" else None)):
+        groups: dict = {}
+        for x in sels:
+            k = fn(x)
+            if k is not None:
+                groups.setdefault(k, []).append(x.id)
+        dep[key] = [{"key": str(k), "selection_ids": ids} for k, ids in groups.items() if len(ids) > 1]
+    joint_ok = not reasons and ev is not None and len(sels) == len(body.legs)
+    return {"n_legs": len(body.legs), "legs": legs, "all_resolved": len(sels) == len(body.legs),
+            "joint_available": joint_ok,
+            "joint_prob": ev["joint_prob"] if joint_ok else None, "joint_low": ev["joint_low"] if joint_ok else None,
+            "joint_high": ev["joint_high"] if joint_ok else None,
+            "independent_prob": ev["independent_prob"] if joint_ok else None,
+            "joint_unavailable_reasons": reasons,
+            "structure": ev["structure"] if ev else None, "correlation": ev["correlation"] if ev else None,
+            "classification": ev["classification"] if ev else "insufficient_evidence",
+            "warnings": ev["warnings"] if ev else [], "shared_dependencies": dep,
+            "combined_quote": None, "combined_quote_label": UNAVAILABLE,
+            "combined_quote_note": "No verified combined price exists for this slip; leg prices are not multiplied into one.",
+            "notes": ["Joint probability comes from the simulation engine with estimated dependence, only when every leg has "
+                      "a validated model probability. It is a model estimate, not an observed hit rate.",
+                      "Paper research only. Saving a slip does not create a paper ticket."]}
+
+
+@api.post("/parlay/slip/evaluate")
+def parlay_slip_evaluate(body: SlipBody):
+    with session_scope() as s:
+        return evaluate_slip(s, body)
+
+
+class SaveSlipBody(SlipBody):
+    name: str = Field(min_length=1, max_length=120)
+
+
+def _slip_dict(x: ParlaySlip) -> dict:
+    return {"id": x.id, "name": x.name, "legs": x.legs, "snapshot": x.snapshot, "created_at": x.created_at}
+
+
+MAX_SLIPS = 200
+
+
+@api.post("/parlay/slips")
+def parlay_slip_save(body: SaveSlipBody, request: Request, p: Principal = Depends(require_owner)):
+    with session_scope() as s:
+        n = s.scalar(select(func.count()).select_from(ParlaySlip).where(ParlaySlip.owner == p.email, ParlaySlip.deleted_at.is_(None)))
+        if (n or 0) >= MAX_SLIPS:
+            raise ApiError(409, "not_allowed", f"At most {MAX_SLIPS} saved slips; delete one first.")
+        snap = evaluate_slip(s, body)
+        import json
+        x = ParlaySlip(owner=p.email, name=body.name.strip(), legs=[leg.model_dump(exclude_none=True) for leg in body.legs],
+                       snapshot=json.loads(json.dumps(snap, default=str)))
+        s.add(x)
+        s.flush()
+        out = _slip_dict(x)
+    audit(p.email, "parlay_slip_saved", {"slip_id": out["id"], "legs": len(body.legs)}, client_ip(request))
+    return out
+
+
+@api.get("/parlay/slips")
+def parlay_slip_list(limit: int = Query(50, ge=1, le=200), p: Principal = Depends(current_user)):
+    with session_scope() as s:
+        rows = list(s.scalars(select(ParlaySlip).where(ParlaySlip.owner == p.email, ParlaySlip.deleted_at.is_(None))
+                              .order_by(ParlaySlip.id.desc()).limit(limit)))
+        return {"items": [_slip_dict(x) for x in rows], "total": len(rows),
+                "note": "Saved slips are research notes. To paper-test one, create a paper ticket from its selections."}
+
+
+@api.post("/parlay/slips/{slip_id}/delete")
+def parlay_slip_delete(slip_id: int, request: Request, p: Principal = Depends(require_owner)):
+    with session_scope() as s:
+        x = s.get(ParlaySlip, slip_id)
+        if x is None or x.owner != p.email or x.deleted_at is not None:
+            raise ApiError(404, "not_found", "Slip not found.")
+        x.deleted_at = utcnow()
+    audit(p.email, "parlay_slip_deleted", {"slip_id": slip_id}, client_ip(request))
+    return {"id": slip_id, "deleted": True}
+
+
+# ---------------------------------------------------------------- The Odds API: on demand only
+@api.post("/parlay/games/{game_id}/odds-api/refresh")
+def parlay_odds_api_refresh(game_id: str, request: Request, p: Principal = Depends(require_owner)):
+    """Owner-triggered, one game, within the monthly free-tier credit cap. Never scheduled."""
+    out = ingestion.fetch_oddsapi_game(game_id)
+    audit(p.email, "odds_api_refresh", {"game_id": game_id, "available": out.get("available"),
+                                        "reason": out.get("reason")}, client_ip(request))
+    return out
+
+
+# ---------------------------------------------------------------- scanners
+@api.get("/scanners")
+def scanners_list():
+    with session_scope() as s:
+        return {"items": SC.scanner_list(s),
+                "notes": ["Scanners read stored research only and never call a provider.",
+                          "Validation can only demote a record; nothing is ever promoted by a scanner."]}
+
+
+@api.get("/scanners/{scanner_id}/results")
+def scanner_results(scanner_id: str, date: str | None = None, limit: int = Query(500, ge=1, le=2000)):
+    if scanner_id not in SC.BY_ID:
+        raise ApiError(404, "not_found", "Scanner not found.")
+    d = _date(date)
+    with session_scope() as s:
+        return SC.results(s, scanner_id, d, limit)
+
+
+__all__ = ["parlay_slate", "game_markets_data", "evaluate_slip", "date_cls", "timedelta", "QUALIFIED"]

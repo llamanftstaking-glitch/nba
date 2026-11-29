@@ -432,6 +432,9 @@ class PaperTicket(Base):
     settlement_rules: Mapped[str] = mapped_column(String(24), default="gizer-v1")
     created_by: Mapped[str] = mapped_column(String(48))
     created_at: Mapped[datetime] = _ts(default=utcnow, index=True)
+    # tracking category (0.9.0, additive): single | top_one | top_two | sgp | cross | mixed. Null on older rows,
+    # which are categorised from their structure at read time (ledger.ticket_category).
+    category: Mapped[str | None] = mapped_column(String(16), index=True)
 
 
 class PaperSettlement(Base):
@@ -561,6 +564,97 @@ class AuditLog(Base):
     ip: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = _ts(default=utcnow)
 
+
+# ---------------------------------------------------------------- Parlay Pro (0.9.0): market observations, slips, scanners
+class MarketObservation(Base):
+    """Append-only, provider-normalised observation of one side of one listed market (Kalshi, DraftKings via ESPN
+    public data, The Odds API). A row is written when the market is new or its price, threshold or status changed
+    versus the previous observation of the same (provider, provider_market_id, side), plus a periodic heartbeat.
+    `side = unlabelled` means the source publishes no side label: such rows are never quotes and never model input."""
+    __tablename__ = "market_observations"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    provider: Mapped[str] = mapped_column(String(12), index=True)          # kalshi | espn_dk | oddsapi | manual
+    book: Mapped[str] = mapped_column(String(16))                          # Kalshi | DraftKings | FanDuel | Fanatics | owner
+    provider_market_id: Mapped[str] = mapped_column(String(160))
+    game_id: Mapped[str] = mapped_column(String(12), index=True)
+    player_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    team_id: Mapped[int | None] = mapped_column(BigInteger)
+    opponent_team_id: Mapped[int | None] = mapped_column(BigInteger)
+    market: Mapped[str] = mapped_column(String(32))                        # player_pts ... | spread | total | moneyline | other
+    stat: Mapped[str | None] = mapped_column(String(8))
+    contract: Mapped[str] = mapped_column(String(12))                      # over_under | milestone | yes_no | spread | moneyline
+    side: Mapped[str] = mapped_column(String(12))                          # over | under | yes | no | home | away | unlabelled
+    threshold: Mapped[float | None] = mapped_column(Float)
+    comparator: Mapped[str | None] = mapped_column(String(4))              # gt | gte | lt | lte
+    price_american: Mapped[int | None] = mapped_column(Integer)
+    price_decimal: Mapped[float | None] = mapped_column(Float)
+    price_format: Mapped[str] = mapped_column(String(24))                  # american | exchange_ask | none
+    status: Mapped[str] = mapped_column(String(12))                        # open | suspended | closed | unknown
+    rules_text: Mapped[str | None] = mapped_column(Text)
+    original_description: Mapped[str | None] = mapped_column(String(300))
+    source_updated_at: Mapped[datetime | None] = _ts()
+    observed_at: Mapped[datetime] = _ts(default=utcnow, index=True)
+    change: Mapped[str] = mapped_column(String(12))                        # new | price | threshold | status | same
+    # additive fields (not in the shared contract's minimum list)
+    interpretation: Mapped[str] = mapped_column(String(12), default="normalized")  # normalized|unlabelled|ambiguous|unsupported|unmatched
+    interpretation_note: Mapped[str | None] = mapped_column(String(300))
+    source_ref: Mapped[str | None] = mapped_column(String(120))            # provider-side reference (ticker, athlete id)
+    quote_snapshot_id: Mapped[int | None] = mapped_column(BigInteger)       # odds_snapshots row written from this observation
+    __table_args__ = (Index("ix_market_obs_key", "provider", "provider_market_id", "side", "id"),
+                      Index("ix_market_obs_game_player", "game_id", "player_id", "stat"))
+
+
+class ParlaySlip(Base):
+    """An owner-saved research slip (a list of legs). Saving creates no paper ticket. Soft-deleted only."""
+    __tablename__ = "parlay_slips"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    owner: Mapped[str] = mapped_column(String(160), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    legs: Mapped[list] = mapped_column(JS)                                 # [{selection_id} | {market_observation_id}]
+    snapshot: Mapped[dict] = mapped_column(JS, default=dict)               # the evaluation as shown when saved
+    created_at: Mapped[datetime] = _ts(default=utcnow)
+    deleted_at: Mapped[datetime | None] = _ts()
+
+
+class ScannerRun(Base):
+    """Append-only run history of one research scanner. Scanners read stored data only and never call a provider."""
+    __tablename__ = "scanner_runs"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    scanner: Mapped[str] = mapped_column(String(24), index=True)
+    game_date: Mapped[date] = mapped_column(Date, index=True)
+    trigger: Mapped[str] = mapped_column(String(16))                       # edition | availability | manual
+    edition_id: Mapped[int | None] = mapped_column(Integer)
+    started_at: Mapped[datetime] = _ts()
+    finished_at: Mapped[datetime] = _ts()
+    duration_ms: Mapped[int] = mapped_column(Integer)
+    games: Mapped[int] = mapped_column(Integer, default=0)
+    markets: Mapped[int] = mapped_column(Integer, default=0)
+    qualified: Mapped[int] = mapped_column(Integer, default=0)
+    rejected: Mapped[int] = mapped_column(Integer, default=0)
+    missing_data: Mapped[int] = mapped_column(Integer, default=0)
+    summary: Mapped[dict] = mapped_column(JS, default=dict)
+    created_at: Mapped[datetime] = _ts(default=utcnow, index=True)
+
+
+class ScannerRecord(Base):
+    """Append-only output of a scanner run: an included record or an abstention, always with its reason."""
+    __tablename__ = "scanner_records"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    run_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    scanner: Mapped[str] = mapped_column(String(24), index=True)
+    game_date: Mapped[date] = mapped_column(Date, index=True)
+    game_id: Mapped[str | None] = mapped_column(String(12), index=True)
+    selection_id: Mapped[int | None] = mapped_column(BigInteger, index=True)
+    market_observation_id: Mapped[int | None] = mapped_column(BigInteger)
+    kind: Mapped[str] = mapped_column(String(12))                          # record | abstention | summary
+    status: Mapped[str] = mapped_column(String(16))                        # included|abstained|evaluated|flagged|invalidated|confirmed|demoted|observed
+    rank: Mapped[int | None] = mapped_column(Integer)
+    reason: Mapped[str] = mapped_column(Text)
+    detail: Mapped[dict] = mapped_column(JS, default=dict)
+    created_at: Mapped[datetime] = _ts(default=utcnow)
+
+
+PARLAY_TABLES = [MarketObservation, ParlaySlip, ScannerRun, ScannerRecord]
 
 # Tables on which UPDATE and DELETE are rejected by database triggers.
 # ---------------------------------------------------------------- JARVIS (assistant, memory, AI budget)
@@ -880,6 +974,7 @@ IMMUTABLE_TABLES = [
     "injury_snapshots", "odds_snapshots", "predictions", "selections", "combos", "editions",
     "research_events", "paper_tickets", "paper_settlements", "prediction_outcomes", "audit_log",
     "model_evaluations", "raw_payloads", "lineup_snapshots", "kalshi_snapshots",
+    "market_observations", "scanner_runs", "scanner_records",
 ]
 
 IMMUTABILITY_SQL = """

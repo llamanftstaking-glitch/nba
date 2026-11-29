@@ -229,7 +229,9 @@ def test_every_read_tool_runs_against_stored_data(app, monkeypatch):
             "get_threshold_history": {"player_id": pid, "stat": "pts", "line": 10.5}, "get_kalshi_market": None,
             "inspect_research_validation": None, "remember": None, "request_research_job": None, "evaluate_combination": None,
             "get_opponent_defensive_context": {"team_id": ST["teams"][0]},
-            "search_basketball_knowledge": {"query": "shot clock"}, "get_basketball_concept": None}
+            "search_basketball_knowledge": {"query": "shot clock"}, "get_basketball_concept": None,
+            "compare_market_observations": {"game_id": "S0", "stat": "pts", "player_id": pid},
+            "get_scanner_results": {"scanner": "top_one"}, "evaluate_research_slip": None}
     for t in T.TOOLS:
         f = t.args.model_fields
         a = args.get(t.name, {"game_id": "S0"} if "game_id" in f and f["game_id"].is_required() else

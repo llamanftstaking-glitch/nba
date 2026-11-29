@@ -29,8 +29,44 @@ class LedgerError(ValueError):
     pass
 
 
+# Paper tracking categories (0.9.0). top_one / top_two are set only by the scanners; everything else is structural.
+CATEGORIES = ("single", "top_one", "top_two", "sgp", "cross", "mixed")
+CATEGORY_LABEL = {"single": "Singles", "top_one": "Top One (scanner)", "top_two": "Top Two (scanner)",
+                  "sgp": "Same-game combinations", "cross": "Cross-game combinations", "mixed": "Mixed combinations"}
+
+
+def structural_category(n_legs: int, structure: str) -> str:
+    return "single" if n_legs == 1 else {"SGP": "sgp", "CROSS": "cross"}.get(structure, "mixed")
+
+
+def ticket_category(t) -> str:
+    """Stored category, or for tickets created before 0.9.0 the structural one."""
+    return getattr(t, "category", None) or structural_category(len(t.legs or []), t.structure)
+
+
+def effective_n(rows) -> dict:
+    """Overlapping tickets are not independent observations. `effective_n` counts decided tickets (win/loss) after
+    greedily dropping every ticket that shares a selection key with one already counted (oldest first);
+    `distinct_selections` counts unique decided selection keys across the tickets."""
+    used, n, keys = set(), 0, set()
+    for t, st in sorted(rows, key=lambda r: (r[0].game_date, r[0].id)):
+        if st is None or st.result not in ("win", "loss"):
+            continue
+        k = {leg.get("key") for leg in t.legs or []}
+        keys |= k
+        if k & used:
+            continue
+        used |= k
+        n += 1
+    decided = sum(1 for _, st in rows if st is not None and st.result in ("win", "loss"))
+    return {"effective_n": n, "decided": decided, "distinct_selections": len(keys),
+            "overlap_note": None if n == decided else
+            f"{decided - n} decided tickets share a selection with an earlier one and are not counted as independent."}
+
+
 def create_ticket(s, sels: list[Selection], *, source: str, created_by: str, edition_id: int | None = None,
-                  combo: Combo | None = None, stake_units: float | None = None, now: datetime | None = None) -> PaperTicket:
+                  combo: Combo | None = None, stake_units: float | None = None, now: datetime | None = None,
+                  category: str | None = None) -> PaperTicket:
     from .research import american_to_decimal, evaluate_combo, leg_summary
     now = now or utcnow()
     if not sels or len(sels) > 6:
@@ -72,7 +108,10 @@ def create_ticket(s, sels: list[Selection], *, source: str, created_by: str, edi
                     source=source, game_date=max(x.game_date for x in sels), combo_uid=combo.uid if combo else None,
                     edition_id=edition_id or sels[0].edition_id, legs=legs, model_prob=prob, prob_low=lo, prob_high=hi,
                     price_decimal=price, price_basis=basis, classification=cls, stake_units=stake,
-                    settlement_rules=SETTLEMENT_RULES, created_by=created_by, created_at=now)
+                    settlement_rules=SETTLEMENT_RULES, created_by=created_by, created_at=now,
+                    category=category or structural_category(len(sels), structure))
+    if t.category not in CATEGORIES:
+        raise LedgerError(f"unknown tracking category '{t.category}'")
     s.add(t)
     s.flush()
     return t

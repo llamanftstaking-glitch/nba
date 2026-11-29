@@ -275,7 +275,12 @@ def test_no_real_money_surface(app):
                         "/api/v1/jarvis/memory/{memory_id}/delete",
                         "/api/v1/live/milestones", "/api/v1/live/milestones/{milestone_id}/delete",
                         "/api/v1/live/watchlist/follow", "/api/v1/live/watchlist/unfollow",
-                        "/api/v1/operations/pause", "/api/v1/paper/tickets", "/api/v1/player-props/manual",
+                        "/api/v1/operations/pause", "/api/v1/paper/tickets",
+                        # Parlay Pro (D-042): on-demand Odds API fetch for one game (owner, credit-capped), read-only slip
+                        # evaluation, and the owner's saved research slips (no paper ticket, no money).
+                        "/api/v1/parlay/games/{game_id}/odds-api/refresh", "/api/v1/parlay/slip/evaluate",
+                        "/api/v1/parlay/slips", "/api/v1/parlay/slips/{slip_id}/delete",
+                        "/api/v1/player-props/manual",
                         "/api/v1/player-props/manual/{entry_id}/withdraw"]
     assert all(set(ops) <= {"get", "post"} for ops in spec.values())  # no PUT/PATCH/DELETE anywhere
 

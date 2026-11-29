@@ -491,6 +491,72 @@ def t_evaluate_combination(a: EvaluateCombo, ctx):
     return out
 
 
+# ------------------------------------------------------------------ Parlay Pro (read-only, 0.9.0)
+def t_parlay_slate(a: DateArg, ctx):
+    from .api_parlay import parlay_slate
+    return parlay_slate(a.date)
+
+
+class GameMarketsArg(Args):
+    game_id: str = Field(max_length=24)
+    category: Literal["popular", "points", "rebounds", "assists", "threes", "pra", "combos", "defense", "game",
+                      "alternates"] = "popular"
+    player_id: int | None = Field(None, ge=1, description="Only this player's markets.")
+
+
+def t_game_markets(a: GameMarketsArg, ctx):
+    from .api_parlay import parlay_game_markets
+    out = parlay_game_markets(a.game_id, a.category)
+    if a.player_id is not None:
+        out["players"] = [p for p in out["players"] if p["player_id"] == a.player_id]
+    return out
+
+
+class CompareArg(Args):
+    game_id: str = Field(max_length=24)
+    stat: Literal["pts", "reb", "ast", "fg3m", "stl", "blk", "tov", "pra", "pr", "pa", "ra", "spread", "total", "moneyline"]
+    player_id: int | None = Field(None, ge=1, description="Required for a player statistic.")
+
+
+def t_compare_market_observations(a: CompareArg, ctx):
+    from .api_parlay import parlay_compare
+    return parlay_compare(a.game_id, a.stat, a.player_id, history=20)
+
+
+class ScannerArg(Args):
+    scanner: Literal["master_leg", "top_one", "top_two", "market_coverage", "availability", "validation"]
+    date: str | None = Field(None, description="YYYY-MM-DD in US Eastern time. Omit for today.", pattern=r"^\d{4}-\d{2}-\d{2}$")
+    game_id: str | None = Field(None, max_length=24)
+
+
+def t_scanner_results(a: ScannerArg, ctx):
+    from .api_parlay import scanner_results
+    out = scanner_results(a.scanner, a.date, limit=200)
+    if a.game_id:
+        out["records"] = [r for r in out["records"] if r["game_id"] == a.game_id]
+    return out
+
+
+class SlipLegArg(Args):
+    selection_id: int | None = Field(None, ge=1)
+    market_observation_id: int | None = Field(None, ge=1)
+
+
+class SlipArg(Args):
+    legs: list[SlipLegArg] = Field(min_length=1, max_length=6, description="Each leg: exactly one of selection_id or market_observation_id.")
+
+
+def t_evaluate_research_slip(a: SlipArg, ctx):
+    from .api_parlay import SlipBody, parlay_slip_evaluate
+    try:
+        body = SlipBody(legs=[leg.model_dump() for leg in a.legs])
+    except ValidationError as e:
+        raise ToolError("each leg needs exactly one of selection_id or market_observation_id") from e
+    out = parlay_slip_evaluate(body)
+    out["note"] = "Read-only evaluation: nothing is saved and no paper ticket is created. No combined price exists for the slip."
+    return out
+
+
 def t_research_lab(a: NoArgs, ctx):
     from .api import research_lab
     return research_lab()
@@ -878,6 +944,11 @@ TOOLS: list[Tool] = [
     _t("get_existing_parlay_research", "Loading combination research", "Hypothetical combinations of a category with joint probability, method and legs. Paper research only.", Parlays, t_parlay_research, "quant"),
     _t("inspect_research_validation", "Auditing a research record", "Audit one selection or combination: model and its current status, quote origin and time, changes since verification, invalidation, assumptions.", Inspect, t_inspect_research, "quant"),
     _t("evaluate_combination", "Evaluating the combination", "Joint probability for 2 to 6 already-evaluated selections, from the simulation engine (dependence between legs included). Use for a parlay the owner describes or shares, only with selection ids of matching evaluated records. Read-only; nothing is stored.", EvaluateCombo, t_evaluate_combination, "quant"),
+    _t("get_parlay_slate", "Loading the Parlay Pro slate", "Games on a date with tipoff, status, lineup status and how many markets each connected source (Kalshi, DraftKings via ESPN public data, FanDuel when configured) currently lists; Fanatics is not connected.", DateArg, t_parlay_slate, "parlay"),
+    _t("get_game_markets", "Loading the game's market board", "One game's player markets by category: each source's main line and prices, unlabelled DraftKings pairs (never over/under), and the latest edition's model estimate where one exists for that exact line (else null).", GameMarketsArg, t_game_markets, "parlay"),
+    _t("compare_market_observations", "Comparing sources", "Per source for one game and player statistic (or spread/total/moneyline): latest listed lines, observation history, threshold changes, rules text and what is missing. No combined price.", CompareArg, t_compare_market_observations, "parlay"),
+    _t("get_scanner_results", "Reading scanner results", "Latest stored run of one research scanner (master_leg, top_one, top_two, market_coverage, availability, validation) for a date, with the reason for each record or abstention and validation status.", ScannerArg, t_scanner_results, "parlay"),
+    _t("evaluate_research_slip", "Evaluating the research slip", "Read-only evaluation of 1 to 6 legs (selection ids or market observation ids): which legs resolve to evaluated selections, shared dependencies, and a joint probability only when every leg has a validated model probability. Nothing is saved; combined price is always unavailable.", SlipArg, t_evaluate_research_slip, "parlay"),
     _t("get_correlation_research", "Loading research lab", "Research lab: findings, experiments and estimated correlation pairs with sample sizes.", NoArgs, t_research_lab, "quant"),
     _t("get_research_edition", "Loading research edition", "A published edition (latest for a date by default) with counts and change list.", EditionArg, t_edition, "quant"),
     _t("get_model_error_history", "Loading backtests", "Backtest runs and forecast-error metrics per model.", NoArgs, t_backtests, "learning"),

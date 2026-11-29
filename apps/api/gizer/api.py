@@ -254,12 +254,17 @@ def combo_dict(c: Combo, inv: dict) -> dict:
             "invalidation_reason": inv.get(c.uid)}
 
 
+def _ticket_category(t: PaperTicket) -> str:
+    from .ledger import ticket_category
+    return ticket_category(t)
+
+
 def ticket_dict(t: PaperTicket, st: PaperSettlement | None) -> dict:
     return {"id": t.id, "kind": t.kind, "engine": t.engine, "structure": t.structure, "source": t.source,
             "game_date": t.game_date, "combo_uid": t.combo_uid, "legs": [_leg(x) for x in t.legs],
             "model_prob": t.model_prob, "prob_low": t.prob_low, "prob_high": t.prob_high,
             "price_decimal": t.price_decimal, "price_basis": t.price_basis, "classification": t.classification,
-            "stake_units": t.stake_units, "created_at": t.created_at,
+            "stake_units": t.stake_units, "created_at": t.created_at, "category": _ticket_category(t),
             "settlement": None if st is None else {
                 "result": st.result, "pnl_units": st.pnl_units, "settled_at": st.settled_at,
                 "leg_results": [{"label": x["label"], "result": x["result"], "actual": x.get("actual")} for x in st.leg_results],
@@ -1139,6 +1144,7 @@ from . import api_core  # noqa: E402,F401  (Kalshi intelligence, minutes intelli
 from . import api_jarvis  # noqa: E402,F401  (JARVIS assistant, memory, briefings, AI budget)
 from . import api_live  # noqa: E402,F401  (GIZER LIVE: scoreboard, game centre, watchlist, research tracker)
 from . import api_cortex  # noqa: E402,F401  (GIZER CORTEX: knowledge library, profiles, benchmark)
+from . import api_parlay  # noqa: E402,F401  (Parlay Pro: market observations, slips, scanners)
 
 app.include_router(pub)
 app.include_router(api)

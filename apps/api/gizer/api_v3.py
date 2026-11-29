@@ -505,6 +505,15 @@ def strategies():
                            **summarize([r for r in rows if r[0].engine == e])})
         for k, lab in (("SGP", "Same-game research"), ("CROSS", "Cross-game research")):
             groups.append({"key": k, "label": lab, "kind": "structure", **summarize([r for r in rows if r[0].structure == k])})
+        # Parlay Pro tracking categories (0.9.0): each reported separately, with an effective sample size that does not
+        # count tickets sharing a selection as independent. Unfavourable results are shown like any other.
+        from .ledger import CATEGORY_LABEL, effective_n, ticket_category
+        for k in ("single", "top_one", "top_two", "sgp", "cross"):
+            sub = [r for r in rows if ticket_category(r[0]) == k]
+            groups.append({"key": f"category_{k}", "label": CATEGORY_LABEL[k], "kind": "category", **summarize(sub), **effective_n(sub)})
+        for n in (2, 3, 4, 5):
+            sub = [r for r in rows if len(r[0].legs or []) == n]
+            groups.append({"key": f"legs_{n}", "label": f"{n}-leg paper tickets", "kind": "legs", **summarize(sub), **effective_n(sub)})
         fc = s.execute(select(PredictionOutcome.stat, func.count(), func.avg(func.abs(PredictionOutcome.error)),
                               func.avg(func.cast(PredictionOutcome.in_80, __import__("sqlalchemy").Integer)))
                        .where(PredictionOutcome.actual.is_not(None)).group_by(PredictionOutcome.stat)).all()

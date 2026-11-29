@@ -24,6 +24,8 @@ from sqlalchemy import ARRAY, BigInteger, Float, String, and_, any_, bindparam, 
 from .config import ET
 from .db import Game, KalshiMarket, KalshiSnapshot, OddsSnapshot, Team, session_scope, utcnow
 from .ingestion import match_player, today_et
+from .markets import kalshi_rows
+from .markets import record as record_observations
 from .providers import ABBR_TO_ID, BaseProvider, ProviderError
 
 BOOK = "Kalshi"
@@ -239,7 +241,7 @@ def observe(provider: KalshiProvider | None = None, now: datetime | None = None,
     now = now or utcnow()
     today = now.astimezone(ET).date() if now else today_et()
     out = {"series_ok": 0, "series_failed": [], "markets_seen": 0, "markets_new": 0, "snapshots": 0, "quotes_appended": 0,
-           "normalized": 0, "unsupported": 0, "unmatched": 0}
+           "normalized": 0, "unsupported": 0, "unmatched": 0, "observations_mirrored": 0, "mirror_errors": 0}
     for series in [*SERIES, *TRACKED_ONLY]:
         try:
             markets = p.open_markets(series)
@@ -247,6 +249,7 @@ def observe(provider: KalshiProvider | None = None, now: datetime | None = None,
             out["series_failed"].append({"series": series, "error": str(e)[:120]})
             continue
         out["series_ok"] += 1
+        mirror: list[dict] = []
         with session_scope() as s:
             teams = {t.id: t for t in s.scalars(select(Team))}
             games_cache: dict[tuple, Game | None] = {}
@@ -292,6 +295,7 @@ def observe(provider: KalshiProvider | None = None, now: datetime | None = None,
                 else:
                     mk.status, mk.last_seen_at = snap["status"], now
                 out[mk.interpretation] = out.get(mk.interpretation, 0) + 1
+                mirror += kalshi_rows(mk, snap, game)
                 last = s.scalar(select(KalshiSnapshot).where(KalshiSnapshot.ticker == mk.ticker).order_by(KalshiSnapshot.id.desc()).limit(1))
                 if last is None or any(getattr(last, f) != snap[f] for f in SNAP_FIELDS):
                     s.add(KalshiSnapshot(ticker=mk.ticker, observed_at=now, **snap))
@@ -313,6 +317,15 @@ def observe(provider: KalshiProvider | None = None, now: datetime | None = None,
                                        note="break-even includes an estimated trading fee", source_ref=mk.ticker))
                     out["quotes_appended"] += 1
             del teams
+        # Mirror into the normalised multi-provider table (append-only, changes only). A failure here is counted and
+        # never stops the Kalshi observation pass itself.
+        if mirror:
+            try:
+                with session_scope() as s:
+                    c = record_observations(s, "kalshi", mirror, now)["counts"]
+                    out["observations_mirrored"] += sum(v for k, v in c.items() if k != "unchanged")
+            except Exception:
+                out["mirror_errors"] += 1
     return out
 
 

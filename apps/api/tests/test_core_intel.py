@@ -123,6 +123,14 @@ def test_breakeven_includes_fee_and_is_never_below_the_ask():
 def test_observe_stores_contracts_snapshots_and_normalised_quotes():
     r = kalshi.observe(provider=StubKalshi(FX), now=NOW)
     assert r["series_failed"] == [] and r["markets_seen"] == 11 and r["markets_new"] == 11 and r["snapshots"] == 11
+    assert r["mirror_errors"] == 0 and r["observations_mirrored"] == 22   # YES and NO side of every contract (0.9.0)
+    with gdb.session_scope() as s:
+        mo = list(s.scalars(select(gdb.MarketObservation).where(gdb.MarketObservation.provider_market_id == JOKIC25)))
+        assert {(o.side, o.contract, o.threshold, o.comparator, o.change, o.book) for o in mo} == {
+            ("yes", "yes_no", 25.0, "gte", "new", "Kalshi"), ("no", "yes_no", 25.0, "gte", "new", "Kalshi")}
+        assert all(o.rules_text and "25+ points" in o.rules_text and o.price_format == "exchange_ask" for o in mo)
+        prot_obs = s.scalar(select(gdb.MarketObservation).where(gdb.MarketObservation.provider_market_id == "KXNBAPTSPROT-26NOV24DETORL-ORLGBITADZE35-15"))
+        assert prot_obs.interpretation == "unsupported"
     with gdb.session_scope() as s:
         mk = s.get(gdb.KalshiMarket, JOKIC25)
         assert (mk.game_id, mk.player_id, mk.interpretation, mk.threshold) == ("K1", 203999, "normalized", 24.5)
@@ -146,13 +154,18 @@ def test_observe_stores_contracts_snapshots_and_normalised_quotes():
 
 def test_second_identical_pass_appends_nothing_and_a_price_change_appends_one_snapshot():
     r = kalshi.observe(provider=StubKalshi(FX), now=NOW + timedelta(minutes=5))
-    assert (r["markets_new"], r["snapshots"], r["quotes_appended"]) == (0, 0, 0)
+    assert (r["markets_new"], r["snapshots"], r["quotes_appended"], r["observations_mirrored"]) == (0, 0, 0, 0)
     moved = copy.deepcopy(FX)
     for m in moved:
         if m["ticker"] == JOKIC25:
             m["yes_bid_dollars"], m["yes_ask_dollars"], m["no_ask_dollars"], m["last_price_dollars"] = "0.6000", "0.6100", "0.4000", "0.6100"
     r = kalshi.observe(provider=StubKalshi(moved), now=NOW + timedelta(minutes=10))
     assert r["snapshots"] == 1 and r["quotes_appended"] == 2
+    assert r["observations_mirrored"] == 2   # the YES and NO asks both moved: two "price" observations, nothing else
+    with gdb.session_scope() as s:
+        ch = [o.change for o in s.scalars(select(gdb.MarketObservation).where(gdb.MarketObservation.provider_market_id == JOKIC25)
+                                          .order_by(gdb.MarketObservation.id))]
+        assert ch == ["new", "new", "price", "price"]
     with gdb.session_scope() as s:
         snaps = kalshi.snapshots_for(s, [JOKIC25])[JOKIC25]
         assert len(snaps) == 2 and snaps[0].yes_ask == float(BY[JOKIC25]["yes_ask_dollars"]) and snaps[1].yes_ask == 0.61

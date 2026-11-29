@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     kalshi_poll_minutes: int = 5         # observation cadence while games are upcoming (polling; not real-time)
     availability_poll_minutes: int = 20  # injury + lineup refresh cadence between editions
     watch_hours_before_tipoff: int = 14
+    # DraftKings player props via ESPN's public core API (free, no key, unofficial). Fetched with the market watch,
+    # at most once per game per interval.
+    espn_dk_enabled: bool = True
+    espn_dk_min_interval_minutes: int = 10
+    espn_dk_max_pages: int = 5
     pbpstats_enabled: bool = True
     provider_min_interval_s: float = 0.8
     http_timeout_s: float = 30.0

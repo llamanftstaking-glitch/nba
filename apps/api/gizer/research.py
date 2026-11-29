@@ -69,6 +69,15 @@ def _hours(a: datetime, b: datetime) -> float:
     return (a - b).total_seconds() / 3600
 
 
+# Sources that list a ladder of thresholds for one player and stat (each rung is its own contract). Their quotes are
+# kept per line, and mark_main_lines() picks one main line per ladder from prices only, exactly as for Kalshi.
+LADDER_PROVIDERS = ("kalshi", "espn_dk")
+
+
+def is_ladder_quote(q) -> bool:
+    return getattr(q, "book", None) == "Kalshi" or getattr(q, "provider", None) in LADDER_PROVIDERS
+
+
 # ---------------------------------------------------------------- context
 class SlateContext:
     """Everything known at `now` for one ET date. Built once per edition."""
@@ -121,7 +130,7 @@ class SlateContext:
         for r in rows:
             if r.id in self.withdrawn:
                 continue
-            k = (r.market, r.subject_id, r.side, r.book, r.line if r.book == "Kalshi" else None)  # Kalshi lists several thresholds
+            k = (r.market, r.subject_id, r.side, r.book, r.line if is_ladder_quote(r) else None)  # ladders list several thresholds
             if k not in seen:
                 seen.add(k); out.append(r)
         return out
@@ -477,7 +486,7 @@ def evaluate_game(ctx: SlateContext, g: Game, edition_key: str) -> dict:
 def selection_key(g: Game, c: dict) -> str:
     q = c.get("quote")
     key = f"{g.id}:{c['market']}:{c['subject_id'] or 'game'}:{c['side']}:{q.book if q else '-'}"
-    return f"{key}:{q.line:g}" if q is not None and q.book == "Kalshi" and q.line is not None else key
+    return f"{key}:{q.line:g}" if q is not None and is_ladder_quote(q) and q.line is not None else key
 
 
 def _rank_key(sel: Selection):
@@ -743,7 +752,7 @@ def publish_edition(d: date, kind: str = "morning", now: datetime | None = None)
                 q = c.get("quote")
                 iv = c.get("interval") or {}
                 v["evidence"].update(context=c.get("context"), origin=(q.origin if q else "provider"),
-                                     contract=(q.source_ref if q is not None and q.book == "Kalshi" else None),
+                                     contract=(q.source_ref if q is not None and is_ladder_quote(q) else None),
                                      market_label=c["market_label"], game_label=r["label"],
                                      quote_at=q.ingested_at.isoformat() if q else None,
                                      calibration_n=iv.get("n"), policy=RISK_POLICY["version"])

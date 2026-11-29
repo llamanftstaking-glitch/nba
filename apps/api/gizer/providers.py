@@ -421,6 +421,41 @@ class EspnProvider(BaseProvider):
         return out
 
 
+class EspnCoreProvider(BaseProvider):
+    """ESPN public core API: DraftKings (ESPN provider id 100) player and game prop listings per event.
+
+    Unofficial, unauthenticated endpoint with no published contract (reachable from the build environment on
+    2026-11-29). A 404, a non-JSON body or a shape change raises ProviderError; callers record it and skip the game.
+    Read-only public data: there is no account, credential or wagering code here.
+    """
+    name = "espn_dk"
+    base_url = "https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba"
+    DK = "100"
+    max_retries = 1
+
+    def prop_bets(self, event_id: str) -> tuple[list[dict], bool]:
+        """All pages of DraftKings prop listings for one event. Returns (items, complete). `complete` is False when the
+        listing had more pages than the configured cap (absence of a market is then not inferred)."""
+        if not (self.settings.espn_enabled and self.settings.espn_dk_enabled):
+            raise ProviderDisabled("espn_dk disabled")
+        if not str(event_id).isdigit():
+            raise ProviderError("espn_dk: event id must be numeric")
+        path = f"/events/{event_id}/competitions/{event_id}/odds/{self.DK}/propBets"
+        items, page, pages = [], 1, 1
+        cap = max(1, self.settings.espn_dk_max_pages)
+        while page <= min(pages, cap):
+            data = self.get_json(path, {"limit": 1000, "page": page})
+            if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+                raise ProviderError(f"espn_dk propBets {event_id}: schema validation failed (no items list)")
+            try:
+                pages = int(data.get("pageCount") or 1)
+            except (TypeError, ValueError):
+                raise ProviderError(f"espn_dk propBets {event_id}: schema validation failed (pageCount)")
+            items += data["items"]
+            page += 1
+        return items, pages <= cap
+
+
 # ---------------------------------------------------------------- The Odds API
 # The Odds API market key -> canonical GIZER market key
 PROP_MARKETS = {"player_points": "player_pts", "player_rebounds": "player_reb", "player_assists": "player_ast",

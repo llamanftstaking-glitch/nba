@@ -278,7 +278,9 @@ def a10_market(dates: list[date]) -> dict:
     for d in dates:
         r = ingestion.ingest_slate(d)
         tot["games"] += r["games"]; tot["odds_rows_appended"] += r["odds_rows_appended"]
-    tot["props"] = ingestion.ingest_player_props(dates[0])
+    # The Odds API is never polled automatically (free tier: 500 credits a month); it is fetched on demand per game
+    # from Parlay Pro (POST /parlay/games/{id}/odds-api/refresh), which refuses when the month's credits are short.
+    tot["props"] = {"available": False, "reason": "The Odds API is fetched on demand only (never polled automatically)."}
     try:
         from .kalshi import observe
         k = observe()
@@ -286,6 +288,8 @@ def a10_market(dates: list[date]) -> dict:
         tot["odds_rows_appended"] += k["quotes_appended"]
     except Exception as e:  # recorded, never substituted
         tot["kalshi"] = {"error": str(e)[:160]}
+    tot["draftkings"] = _draftkings()
+    tot["odds_rows_appended"] += tot["draftkings"].get("quotes_appended", 0)
     with session_scope() as s:
         mv = s.execute(text(
             "select game_id, market, side, min(line), max(line), count(*) from odds_snapshots o "
@@ -294,7 +298,27 @@ def a10_market(dates: list[date]) -> dict:
     tot["moves"] = [{"game_id": r[0], "market": r[1], "side": r[2], "min_line": r[3], "max_line": r[4], "snapshots": r[5]} for r in mv]
     return {"summary": f"{tot['games']} games on the slate; {tot['odds_rows_appended']} new quote snapshots; "
                        f"{len(tot['moves'])} observed line moves; Kalshi: {tot['kalshi']}", "data": tot,
-            "sources": ["kalshi", "espn", "oddsapi" if tot["props"].get("available") else "oddsapi (not configured)"]}
+            "sources": ["kalshi", "espn", "espn_dk"]}
+
+
+def _draftkings() -> dict:
+    """DraftKings props via ESPN public data, one fetch per upcoming game per interval. Never raises."""
+    try:
+        r = ingestion.ingest_draftkings()
+        return {k: r[k] for k in ("games_considered", "games_fetched", "games_skipped_recent", "items", "milestone_quotable",
+                                  "unlabelled_rows", "quotes_appended", "players_matched", "players_unmatched")} | {
+            "failed": len(r["games_failed"]), "observations": r["observations"]}
+    except Exception as e:  # recorded, never substituted
+        return {"error": str(e)[:160]}
+
+
+def _scanners(d: date, trigger: str, edition_id: int | None = None, only: list[str] | None = None) -> dict:
+    """Research scanners over stored data. A scanner failure never fails the edition or watch job that triggered it."""
+    try:
+        from .scanners import run_scanners
+        return run_scanners(d, trigger, edition_id, only=only)
+    except Exception as e:
+        return {"error": f"{type(e).__name__}: {str(e)[:160]}"}
 
 
 def a14_simulation() -> dict:
@@ -393,6 +417,7 @@ def job_edition(args: dict, job_id=None) -> dict:
     run_agent(15, lambda: {"summary": f"{res['combos']} candidate combinations from {res['qualified']} qualified selections",
                            "data": {"combos": res["combos"], "by_engine": {k: v for k, v in c.items() if k.startswith("combo_")}},
                            "abstained": res["qualified"] < 2}, job_id)
+    res["scanners"] = _scanners(d, "edition", res.get("id"))
     return res
 
 
@@ -511,11 +536,14 @@ def job_market_watch(args: dict, job_id=None) -> dict:
     def run():
         nonlocal res
         res = observe()
+        res["draftkings"] = _draftkings()
+        dk = res["draftkings"]
         return {"summary": f"Kalshi: {res['markets_seen']} contracts seen ({res['markets_new']} new), {res['snapshots']} price "
                            f"observations appended, {res['normalized']} normalised, {res['unsupported']} tracked-only, "
-                           f"{len(res['series_failed'])} series failed",
+                           f"{len(res['series_failed'])} series failed; DraftKings (ESPN public data): "
+                           f"{dk.get('games_fetched', 0)} games fetched, {dk.get('quotes_appended', 0)} milestone quotes appended",
                 "data": {"games": res["markets_seen"], "odds_rows_appended": res["quotes_appended"], "moves": res["snapshots"], **res},
-                "sources": ["kalshi"], "abstained": res["series_ok"] == 0}
+                "sources": ["kalshi", "espn_dk"], "abstained": res["series_ok"] == 0}
     run_agent(10, run, job_id)
     return res
 
@@ -539,7 +567,16 @@ def job_availability_watch(args: dict, job_id=None) -> dict:
         if open_games:
             bucket = now.replace(minute=now.minute - now.minute % 10, second=0, microsecond=0)
             queued = enqueue("edition", {"kind": "update", "date": d.isoformat()}, f"edition:update:{bucket:%Y%m%dT%H%M}")
+            # availability + validation scanners, at most once per 10 minutes (dedupe key)
+            enqueue("scanners", {"trigger": "availability", "date": d.isoformat(), "only": ["availability", "validation"]},
+                    f"scanners:availability:{bucket:%Y%m%dT%H%M}", timeout_s=600)
     return {"injury_changes": inj.get("changes", 0), "material_changes": material, "edition_queued": queued}
+
+
+def job_scanners(args: dict, job_id=None) -> dict:
+    d = date.fromisoformat(args["date"]) if args.get("date") else ingestion.today_et()
+    only = [x for x in (args.get("only") or []) if isinstance(x, str)] or None
+    return _scanners(d, str(args.get("trigger") or "manual")[:16], None, only)
 
 
 def job_jarvis_briefing(args: dict, job_id=None) -> dict:
@@ -549,7 +586,7 @@ def job_jarvis_briefing(args: dict, job_id=None) -> dict:
     return jarvis.run_briefing(args.get("kind", "morning"), d)
 
 
-HANDLERS = {"jarvis_briefing": job_jarvis_briefing, "market_watch": job_market_watch, "availability_watch": job_availability_watch, "edition": job_edition, "settlement": job_settlement, "historical_research": job_historical,
+HANDLERS = {"scanners": job_scanners, "jarvis_briefing": job_jarvis_briefing, "market_watch": job_market_watch, "availability_watch": job_availability_watch, "edition": job_edition, "settlement": job_settlement, "historical_research": job_historical,
             "morning_intel": job_morning, "live_status": job_live_status, "weekly_evaluation": job_weekly,
             "monthly_review": job_monthly}
 

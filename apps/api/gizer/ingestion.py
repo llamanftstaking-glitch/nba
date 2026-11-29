@@ -380,3 +380,136 @@ def quickstart() -> dict:
     except ProviderError as e:
         out["injuries"] = {"error": str(e)}
     return out
+
+
+# ---------------------------------------------------------------- Parlay Pro: DraftKings via ESPN public data
+def ingest_draftkings(now: datetime | None = None, provider=None, game_ids: list[str] | None = None,
+                      force: bool = False) -> dict:
+    """DraftKings prop listings for upcoming games (ESPN core API, provider 100) into `market_observations`, and the
+    usable milestone rungs into `odds_snapshots` (book DraftKings, provider espn_dk).
+
+    One fetch per game per `espn_dk_min_interval_minutes` (dedupe on the provider call log), only for scheduled games
+    tipping off within `watch_hours_before_tipoff`. Runs with the existing market watch; there is no separate poller.
+    A failing game is recorded (ProviderCall) and skipped; nothing is substituted."""
+    from . import markets as MK
+    from .providers import EspnCoreProvider
+    cfg = get_settings()
+    now = now or utcnow()
+    p = provider or EspnCoreProvider()
+    out = {"games_considered": 0, "games_fetched": 0, "games_skipped_recent": 0, "games_failed": [], "items": 0,
+           "observations": {"new": 0, "price": 0, "threshold": 0, "status": 0, "same": 0, "unchanged": 0},
+           "milestone_rows": 0, "milestone_quotable": 0, "unlabelled_rows": 0, "ambiguous_rows": 0, "unsupported_rows": 0,
+           "unmatched_rows": 0, "quotes_appended": 0, "players_matched": 0, "players_unmatched": 0, "removed": 0}
+    if not (cfg.espn_enabled and cfg.espn_dk_enabled):
+        out["disabled"] = True
+        return out
+    with session_scope() as s:
+        q = select(Game).where(Game.status == "scheduled", Game.espn_event_id.is_not(None), Game.tipoff_utc.is_not(None),
+                               Game.tipoff_utc > now)
+        if game_ids:
+            q = q.where(Game.id.in_(game_ids))
+        else:
+            q = q.where(Game.tipoff_utc <= now + timedelta(hours=cfg.watch_hours_before_tipoff))
+        games = [(g.id, g.espn_event_id) for g in s.scalars(q.order_by(Game.tipoff_utc))]
+        recent = {}
+        if not force:
+            since = now - timedelta(minutes=max(0, cfg.espn_dk_min_interval_minutes))
+            for gid, eid in games:
+                recent[gid] = bool(s.scalar(select(ProviderCall.id).where(
+                    ProviderCall.provider == p.name, ProviderCall.ok.is_(True), ProviderCall.called_at >= since,
+                    ProviderCall.endpoint.like(f"/events/{eid}/%")).limit(1)))
+    for gid, eid in games:
+        out["games_considered"] += 1
+        if recent.get(gid):
+            out["games_skipped_recent"] += 1
+            continue
+        try:
+            items, complete = p.prop_bets(eid)
+            rows = MK.parse_dk_items(items, eid)
+        except (ProviderError, ValueError) as e:
+            out["games_failed"].append({"game_id": gid, "error": str(e)[:160]})
+            continue
+        with session_scope() as s:
+            g = s.get(Game, gid)
+            res = MK.resolve_dk_rows(s, rows, g)
+            n_q, link = MK.append_quotes(s, g, rows, p.name, "DraftKings", now)
+            for r in rows:
+                r["quote_snapshot_id"] = link.get(r["provider_market_id"])
+            rec = MK.record(s, p.name, rows, now)
+            removed = 0
+            if complete:
+                present = {(r["provider_market_id"], r["side"]) for r in rows}
+                prev_open = [o for o in MK.latest_for_game(s, gid, provider=p.name) if o.status == "open"]
+                gone = MK.absent_rows(prev_open, present)
+                if gone:
+                    removed = MK.record(s, p.name, gone, now)["counts"]["status"]
+        out["games_fetched"] += 1
+        out["items"] += len(items)
+        out["quotes_appended"] += n_q
+        out["removed"] += removed
+        out["players_matched"] += res["players_matched"]
+        out["players_unmatched"] += res["players_unmatched"]
+        for k, v in rec["counts"].items():
+            out["observations"][k] += v
+        out["milestone_rows"] += sum(1 for r in rows if r["contract"] == "milestone")
+        out["milestone_quotable"] += len(MK.quote_rows_from(rows))
+        for k in ("unlabelled", "ambiguous", "unsupported", "unmatched"):
+            out[f"{k}_rows"] += sum(1 for r in rows if r["interpretation"] == k)
+    return out
+
+
+def fetch_oddsapi_game(game_id: str, provider: OddsApiProvider | None = None) -> dict:
+    """On-demand player props for ONE game from The Odds API (owner-triggered; never polled automatically).
+
+    Refuses without a key, and refuses before any credit-costing call when the month's remaining credits do not cover
+    the request (11 markets x 1 region = at most 11 credits; the events listing costs nothing)."""
+    from . import markets as MK
+    from .providers import PROP_MARKETS, QuotaExceeded, name_to_team
+    cfg = get_settings()
+    if not cfg.odds_api_key:
+        return {"available": False, "reason": "The Odds API is not configured (no key)."}
+    p = provider or OddsApiProvider()
+    cost = len(PROP_MARKETS)
+    remaining = cfg.odds_api_monthly_quota - p.month_usage()
+    if remaining < cost:
+        return {"available": False, "reason": f"Monthly credit budget insufficient: {remaining} remaining, {cost} needed.",
+                "remaining": remaining, "cost": cost}
+    with session_scope() as s:
+        g = s.get(Game, game_id)
+        if g is None:
+            return {"available": False, "reason": "Game not found."}
+        home, away, tip = g.home_team_id, g.away_team_id, g.tipoff_utc
+        if g.status != "scheduled" or (tip and tip <= utcnow()):
+            return {"available": False, "reason": "Game already started: pregame quotes only."}
+    try:
+        ev = next((e for e in p.events() if name_to_team(e.get("home_team", "")) == home
+                   and name_to_team(e.get("away_team", "")) == away), None)
+        if ev is None:
+            return {"available": False, "reason": "The Odds API lists no event for this game."}
+        recs = p.player_props(ev["id"])
+    except QuotaExceeded as e:
+        return {"available": False, "reason": str(e)}
+    except ProviderError as e:
+        return {"available": False, "reason": str(e)[:160]}
+    now = utcnow()
+    with session_scope() as s:
+        n = store_odds(s, recs)
+        rows = []
+        for o in recs:
+            pid = match_player(s, o.subject_name, [home, away])
+            if pid is None or o.line is None:
+                continue  # unmatched players are not guessed
+            pl = s.get(Player, pid)
+            tid = pl.team_id if pl and pl.team_id in (home, away) else None
+            rows.append({"book": o.book[:16], "provider_market_id": f"{ev['id']}:{o.book}:{o.market}:{pid}"[:160],
+                         "game_id": game_id, "player_id": pid, "team_id": tid,
+                         "opponent_team_id": (away if tid == home else home) if tid else None, "market": o.market,
+                         "stat": o.market.removeprefix("player_"), "contract": "over_under", "side": o.side,
+                         "threshold": o.line, "comparator": "gt" if o.side == "over" else "lt",
+                         "price_american": o.price_american, "price_decimal": MK.decimal_from_american(o.price_american),
+                         "price_format": "american", "status": "open", "rules_text": None,
+                         "original_description": f"{o.book} {o.subject_name} {o.side} {o.line:g}"[:300],
+                         "source_updated_at": o.source_published_at, "interpretation": "normalized",
+                         "source_ref": str(ev["id"])[:120]})
+        rec = MK.record(s, "oddsapi", rows, now)
+    return {"available": True, "odds_rows_appended": n, "observations": rec["counts"], "credits_estimated": cost}
