@@ -37,6 +37,26 @@
   observations, 6,371 milestone quotes, 905 unlabelled pairs (1,810 rows), 958 ambiguous rows, 131 athletes matched, 0 unmatched;
   an update edition evaluated 12,582 selections in 36 s; Kalshi mirror 11,540 rows on the first pass, 667 on the next.
   NOT VERIFIED: Server M timings and memory, frontend integration, forward hit rate of scanner picks.
+* Frontend `/parlay-builder` (same release):
+* New full-screen workspace `/parlay-builder` (own layout, slim header with back link, date selector, Ask JARVIS),
+  opened from a new "Parlay Builder" button in the top bar. The left sidebar menu is unchanged.
+* Desktop: games with logos, tip-off (ET), observed scores and per-book market counts, book filters (FanDuel and
+  Fanatics shown as not connected); the selected game's matchup header with lineup status; category tabs; compact
+  player rows with prices per book and the model estimate (or "No model estimate"); expandable research (averages
+  over appearances with sample sizes, game log, projected minutes, usage, availability, model forecast, books
+  compared, observed market history); a persistent research slip (kept in this browser), the API's slip check,
+  "Combined quote: UNAVAILABLE", saved slips (owner), save to paper ledger, Ask JARVIS about the slip.
+* Scanner tabs: All player research, Top one per game, Top two per game, Market comparison; counts, latest run and
+  per-game abstention reasons; zero results shown plainly.
+* Phone: sticky date and game strip, category tabs, 44px price buttons, bottom "Slip · N legs" bar opening a
+  full-screen dialog.
+* Types, mock and UI follow the response shapes of the backend branch `feature/parlay-pro-api` (book summaries with
+  observation ids, ladders, `game_markets`, `defense` category, research and evaluation shapes, scanner records);
+  owner control "Fetch FanDuel prices" calls the on-demand Odds API refresh and shows the server's reason when it
+  refuses. Player legs are sent as observations (the API matches them to selections), game lines as selections.
+* `Tabs` primitive: optional `aria-controls` wiring (`idBase`), disabled tabs, tighter spacing.
+* Mock API: FIXTURE implementations of the parlay-pro contract endpoints; smoke suite: new Parlay Builder section
+  (`SMOKE_ONLY=parlay`), owner-review screenshots (`SMOKE_ONLY=parlay-shots`). Docs: `docs/design/parlay-builder/README.md`.
 
 ## 0.8.2 — 2026-11-29 (Kalshi load fix; top picks by stat; top picks live)
 * Top Picks → "By stat" (owner: "different top picks per prop… points, steals, 3 points… to build better parlays"):

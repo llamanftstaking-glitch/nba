@@ -43,6 +43,16 @@ import type {
   TeamDetail,
   TeamListItem,
   Ticket,
+  OddsApiRefresh,
+  ParlayCompare,
+  ParlayMarketsResponse,
+  ParlayPlayerResearch,
+  ParlaySlate,
+  SavedSlip,
+  ScannerItem,
+  ScannerResults,
+  SlipEvaluation,
+  SlipLegRef,
 } from "./types";
 
 const BASE = "/api/v1";
@@ -259,4 +269,24 @@ export const api = {
   minutes: (p: MinutesFilters) => get<MinutesResponse>("/minutes", p),
   playerMinutes: (id: string | number) => get<PlayerMinutesResponse>(`/players/${id}/minutes`),
   injuryChanges: (p: { date?: string; material?: boolean; limit?: number }) => get<InjuryChangesResponse>("/injuries/changes", p),
+
+  // Parlay Pro: multi-provider observations, the research slip and the scanners
+  parlaySlate: (date?: string) => get<ParlaySlate>("/parlay/slate", { date }),
+  parlayMarkets: (gameId: string, category: string) => get<ParlayMarketsResponse>(`/parlay/games/${encodeURIComponent(gameId)}/markets`, { category }),
+  parlayResearch: (playerId: number, stat?: string | null) => get<ParlayPlayerResearch>(`/parlay/players/${playerId}/research`, { stat }),
+  parlayCompare: (p: { game_id: string; stat: string; player_id?: number | null }) => get<ParlayCompare>("/parlay/compare", p),
+  parlayEvaluate: (legs: SlipLegRef[]) => post<SlipEvaluation>("/parlay/slip/evaluate", { legs }),
+  parlaySlips: async (): Promise<SavedSlip[]> => {
+    const r = await get<SavedSlip[] | { items: SavedSlip[] }>("/parlay/slips");
+    return Array.isArray(r) ? r : (r.items ?? []);
+  },
+  parlaySaveSlip: (body: { name: string; legs: SlipLegRef[] }) => post<SavedSlip>("/parlay/slips", body),
+  parlayDeleteSlip: (id: number) => post<{ id: number; deleted: boolean }>(`/parlay/slips/${id}/delete`),
+  /** Owner only: one on-demand FanDuel fetch for one game through The Odds API (free tier, credit-capped). */
+  parlayOddsApiRefresh: (gameId: string) => post<OddsApiRefresh>(`/parlay/games/${encodeURIComponent(gameId)}/odds-api/refresh`),
+  scanners: async (): Promise<ScannerItem[]> => {
+    const r = await get<ScannerItem[] | { items: ScannerItem[] }>("/scanners");
+    return Array.isArray(r) ? r : (r.items ?? []);
+  },
+  scannerResults: (id: string, date?: string) => get<ScannerResults>(`/scanners/${encodeURIComponent(id)}/results`, { date }),
 };

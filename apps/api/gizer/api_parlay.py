@@ -326,8 +326,11 @@ def parlay_player_research(player_id: int, stat: str | None = None):
                 mm = slate_minutes(s, g.game_date, player_id=player_id)
                 if mm["items"]:
                     it = mm["items"][0]
-                    minutes = {k: it.get(k) for k in ("proj_min", "band_low", "band_high", "classification", "tier", "l5", "l10")
-                               if k in it} | {"model": mm.get("model"), "uncertainty": mm.get("uncertainty")}
+                    minutes = {k: it.get(k) for k in ("proj_min", "classification", "tier", "l5", "l10") if k in it} | {
+                        # minutes rows name the band proj_min_low/high; published under both names
+                        "band_low": it.get("proj_min_low"), "band_high": it.get("proj_min_high"),
+                        "proj_min_low": it.get("proj_min_low"), "proj_min_high": it.get("proj_min_high"),
+                        "model": mm.get("model"), "uncertainty": mm.get("uncertainty")}
             except Exception:
                 minutes = None
         inj = next((i for i in ingestion.latest_injuries(s) if i.player_id == player_id), None)
