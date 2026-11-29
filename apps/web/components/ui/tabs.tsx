@@ -67,7 +67,7 @@ export function Tabs({
             data-tab={t.id}
             onClick={() => !t.disabled && onChange(t.id)}
             className={cn(
-              "-mb-px inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap border-b-[3px] pt-[3px] transition-colors",
+              "relative -mb-px inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap border-b-[3px] pt-[3px] transition-colors",
               size === "sm" ? "text-sm md:min-h-[40px]" : "text-base",
               active ? "border-ink font-bold text-ink" : t.disabled ? "cursor-not-allowed border-transparent font-medium text-faint" : "border-transparent font-medium text-muted hover:text-ink",
             )}

@@ -1677,7 +1677,9 @@ function ppCompare(gameId, pid, stat) {
   const books = ["Kalshi", "DraftKings", "FanDuel", "Fanatics"].map((book) => {
     const prov = PP_PROVIDERS.find((x) => x.name.startsWith(book));
     const hist = rows.filter((o) => o.book === book).sort((a, b) => new Date(b.observed_at) - new Date(a.observed_at));
-    const main = hist.find((o) => o.contract === "over_under" && o.side === "over") ?? hist.find((o) => o.contract === "over_under") ?? hist[0] ?? null;
+    const ref = rows.find((o) => o.book === "DraftKings" && o.contract === "over_under" && o.change !== "new")?.threshold ?? null;
+    const near = ref === null ? hist : [...hist].sort((a, b) => Math.abs(a.threshold - (ref + 0.5)) - Math.abs(b.threshold - (ref + 0.5)) || new Date(b.observed_at) - new Date(a.observed_at));
+    const main = hist.find((o) => o.contract === "over_under" && o.side === "over") ?? hist.find((o) => o.contract === "over_under") ?? near[0] ?? null;
     const changes = [];
     const ou = hist.filter((o) => o.contract === "over_under" && o.side === (main?.side ?? "over")).reverse();
     for (let i = 1; i < ou.length; i++) if (ou[i].threshold !== ou[i - 1].threshold) changes.push({ from: ou[i - 1].threshold, to: ou[i].threshold, at: ou[i].observed_at });
@@ -1760,7 +1762,7 @@ function scannerRecords(id, date) {
     const out = [];
     for (const g of GAMES_TODAY) {
       const q = TODAY_SELECTIONS.filter((s) => s.game_id === g.id && QUALIFIED(s)).sort((a, b) => (a.rank_in_game ?? 9) - (b.rank_in_game ?? 9));
-      if (!q.length) { out.push(abst(g, `FIXTURE: no qualified record in this game. ${g.no_picks_reason ?? ""}`.trim(), "none")); continue; }
+      if (!q.length) { out.push(abst(g, `FIXTURE: no qualified record in this game. ${(g.no_picks_reason ?? "").replace(/^FIXTURE: /, "")}`.trim(), "none")); continue; }
       out.push(recBase(q[0], "qualified", `FIXTURE: highest-ranked qualified record in this game (evidence ${q[0].evidence_score}).`, 1));
       if (id === "top_two") {
         if (q[1]) out.push(recBase(q[1], "qualified", "FIXTURE: second qualified record; the dependency check with the first passed (correlation 0.21 below the 0.35 limit).", 2));

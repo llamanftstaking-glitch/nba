@@ -126,9 +126,9 @@ export function MarketRows({ players, game, books, category }: { players: Parlay
             const words = statusWords(p);
             return (
               <li key={key} className={cn("border-b", i === p.markets.length - 1 ? "border-line" : "border-transparent")} data-testid="pp-row" data-player-id={p.player_id ?? ""} data-stat={m.stat ?? ""}>
-                <div className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-2 px-2 py-2 md:items-center md:gap-y-0 md:[grid-template-columns:var(--cols)]" style={{ ["--cols" as string]: cols }}>
+                <div className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 px-2 py-2 md:items-center md:gap-y-0 md:[grid-template-columns:var(--cols)]" style={{ ["--cols" as string]: cols }}>
                     {/* player */}
-                    <div className="flex min-w-0 items-center gap-2.5">
+                    <div className="order-1 flex min-w-0 items-center gap-2.5 md:order-none">
                       {i === 0 ? (
                         p.player_id !== null ? (
                           <PlayerAvatar name={p.name} src={p.headshot_url} size={36} />
@@ -152,17 +152,17 @@ export function MarketRows({ players, game, books, category }: { players: Parlay
                       </div>
                     </div>
                     {/* model on phones sits at the right of the name */}
-                    <div className="justify-self-end text-right md:hidden">
+                    <div className="order-2 justify-self-end text-right md:hidden">
                       <ModelCell m={m} teams={teams} />
                     </div>
                     {/* line */}
-                    <div className="col-span-2 flex items-baseline gap-2 md:col-span-1 md:block">
+                    <div className="order-3 flex items-baseline gap-2 self-center md:order-none md:block">
                       <span className="text-2xs font-semibold text-muted">{marketTitle(m)}</span>
                       {m.main_line && <span className="num block text-base font-bold text-ink md:text-sm">{fmtLine(m.main_line.threshold) ?? <NA />}</span>}
                     </div>
                     {/* books */}
                     {books.map((b) => (
-                      <div key={b} className="col-span-2 flex items-start gap-2 md:col-span-1 md:block">
+                      <div key={b} className="order-5 col-span-2 flex items-start gap-2 md:order-none md:col-span-1 md:block">
                         <span className="w-[76px] shrink-0 pt-3 text-2xs font-semibold text-muted md:hidden">{b}</span>
                         <BookCell p={p} m={m} book={b} game={game} />
                       </div>
@@ -170,14 +170,14 @@ export function MarketRows({ players, game, books, category }: { players: Parlay
                     <div className="hidden md:block">
                       <ModelCell m={m} teams={teams} />
                     </div>
-                    <div className="col-span-2 md:col-span-1">
+                    <div className="order-4 justify-self-end md:order-none md:justify-self-auto">
                       {canExpand && (
                         <button
                           type="button"
                           aria-expanded={isOpen}
                           aria-controls={regionId}
                           onClick={() => setOpen(isOpen ? null : key)}
-                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded text-sm font-semibold text-ink hover:bg-raised md:h-11 md:w-11"
+                          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded px-2 text-sm font-semibold text-ink hover:bg-raised md:h-11 md:w-11 md:px-0"
                           data-testid="pp-expand"
                         >
                           <span className="md:sr-only">{isOpen ? "Hide research" : "Research"}</span>

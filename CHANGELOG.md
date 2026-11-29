@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased — Parlay Pro frontend (branch `feature/parlay-pro-web`)
+* New full-screen workspace `/parlay-builder` (own layout, slim header with back link, date selector, Ask JARVIS),
+  opened from a new "Parlay Builder" button in the top bar. The left sidebar menu is unchanged.
+* Desktop: games with logos, tip-off (ET), observed scores and per-book market counts, book filters (FanDuel and
+  Fanatics shown as not connected); the selected game's matchup header with lineup status; category tabs; compact
+  player rows with prices per book and the model estimate (or "No model estimate"); expandable research (averages
+  over appearances with sample sizes, game log, projected minutes, usage, availability, model forecast, books
+  compared, observed market history); a persistent research slip (kept in this browser), the API's slip check,
+  "Combined quote: UNAVAILABLE", saved slips (owner), save to paper ledger, Ask JARVIS about the slip.
+* Scanner tabs: All player research, Top one per game, Top two per game, Market comparison; counts, latest run and
+  per-game abstention reasons; zero results shown plainly.
+* Phone: sticky date and game strip, category tabs, 44px price buttons, bottom "Slip · N legs" bar opening a
+  full-screen dialog.
+* `Tabs` primitive: optional `aria-controls` wiring (`idBase`), disabled tabs, tighter spacing.
+* Mock API: FIXTURE implementations of the parlay-pro contract endpoints; smoke suite: new Parlay Builder section
+  (`SMOKE_ONLY=parlay`), owner-review screenshots (`SMOKE_ONLY=parlay-shots`). Docs: `docs/design/parlay-builder/README.md`.
+
 ## 0.8.2 — 2026-11-29 (Kalshi load fix; top picks by stat; top picks live)
 * Top Picks → "By stat" (owner: "different top picks per prop… points, steals, 3 points… to build better parlays"):
   `GET /picks/by-stat` groups the selections eligible for top picks (same rules: qualified, main line, model at or
