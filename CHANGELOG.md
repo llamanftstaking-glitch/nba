@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.9.0 — 2026-11-29 (IN PROGRESS: Parlay Pro backend; frontend built separately)
+* Owner: free market sources only ("there has to be a way we do this for free"; D-042).
+* New append-only `market_observations` (migration 0009, immutability trigger): one normalised row per side of each
+  listed market with provider, book, contract (over_under | milestone | yes_no | spread | moneyline), side, threshold,
+  comparator, prices, status, rules text, original wording, source and observation times, and a change class
+  (new | threshold | status | price | same). Unchanged rows are not re-inserted (6-hour heartbeat); a market missing from a
+  complete fetch gets a `status = unknown` row. Kalshi contracts are mirrored on every observation pass (Kalshi tables unchanged).
+* DraftKings via ESPN's public core API (`EspnCoreProvider`, provider id 100, all pages), with the existing market watch and at
+  most once per game per 10 minutes. "N+" milestones are one-sided (side over, gte N) and become research quotes (book DraftKings,
+  line N - 0.5) only for the 11 supported stats, a matched player (ESPN athlete id) and a consistent ladder. Paired "Total" lines
+  have no side label: stored `unlabelled`, never quoted, never modelled, never shown as over/under. Colliding ladders (two
+  "Rebounds Milestones" ladders in one payload) and inconsistent ladders are `ambiguous`. A 404 or schema change is recorded and
+  skipped. Real payload captured as `tests/fixtures/espn_dk_propbets.json` (trimmed).
+* Research: DraftKings milestone ladders are keyed per rung like Kalshi (`research.is_ladder_quote`), so the unchanged main-line
+  rule picks one line per player, stat and book from prices only. No risk rule changed (`gizer-risk-1.3`).
+* The Odds API is no longer called by the edition job; it is fetched on demand for one game
+  (`POST /parlay/games/{id}/odds-api/refresh`, owner) and refused before any credit-costing request when the month's credits
+  are insufficient. Still NOT VERIFIED live (no key). Fanatics: not connected (no free source).
+* New `gizer/api_parlay.py`: `GET /parlay/slate`, `GET /parlay/games/{id}/markets?category=`, `GET /parlay/players/{id}/research`,
+  `GET /parlay/compare`, `POST /parlay/slip/evaluate` (reuses the builder evaluation; joint probability only when every leg has a
+  validated model probability; `combined_quote` always null with label "UNAVAILABLE"; leg prices never multiplied),
+  `POST /parlay/slips`, `GET /parlay/slips`, `POST /parlay/slips/{id}/delete` (owner, soft delete, no paper ticket),
+  `GET /scanners`, `GET /scanners/{id}/results`. Contract in `docs/architecture/API-CONTRACT.md`.
+* Six scanners (`gizer/scanners.py`, tables `scanner_runs`, `scanner_records`, append-only): master leg, Top One, Top Two (second
+  record only when it passes the dependency check: never the same player; same team needs stored teammate |ρ| < 0.10, else
+  abstain), market coverage, availability, validation (demote only). Run after each edition and after material availability
+  changes (deduplicated). Confirmed Top One / Top Two records get paper tickets through the existing ledger (paper only).
+* Tracking: `paper_tickets.category` (additive column); `/performance/strategies` reports single, top_one, top_two, sgp, cross and
+  2–5-leg groups separately with an effective sample size that does not count overlapping tickets as independent.
+* JARVIS: five read-only tools (get_parlay_slate, get_game_markets, compare_market_observations, get_scanner_results,
+  evaluate_research_slip). `docs/jarvis/AI-PROVIDERS.md`: provider evaluation and interface sketch; no provider added, budget unchanged.
+* TESTED: backend 205 passed (33 new in `tests/test_parlay_pro.py`, Kalshi mirror assertions in `test_core_intel.py`, governance
+  route list, migration head 0009); `ruff --select E9,F` clean.
+* VERIFIED live (development database `gizer_props`, 2026-11-29 slate of 10 games): 19 ESPN requests, 0 failures, 11,326
+  observations, 6,371 milestone quotes, 905 unlabelled pairs (1,810 rows), 958 ambiguous rows, 131 athletes matched, 0 unmatched;
+  an update edition evaluated 12,582 selections in 36 s; Kalshi mirror 11,540 rows on the first pass, 667 on the next.
+  NOT VERIFIED: Server M timings and memory, frontend integration, forward hit rate of scanner picks.
+
 ## 0.8.2 — 2026-11-29 (Kalshi load fix; top picks by stat; top picks live)
 * Top Picks → "By stat" (owner: "different top picks per prop… points, steals, 3 points… to build better parlays"):
   `GET /picks/by-stat` groups the selections eligible for top picks (same rules: qualified, main line, model at or

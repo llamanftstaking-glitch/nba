@@ -378,6 +378,7 @@ def parlay_player_research(player_id: int, stat: str | None = None):
 # ---------------------------------------------------------------- compare across books
 @api.get("/parlay/compare")
 def parlay_compare(game_id: str, stat: str, player_id: int | None = None, history: int = Query(60, ge=0, le=300)):
+    history = history if isinstance(history, int) else 60      # also called as a plain function (JARVIS tools)
     with session_scope() as s:
         g = s.get(Game, game_id)
         if g is None:
@@ -608,6 +609,7 @@ def scanners_list():
 def scanner_results(scanner_id: str, date: str | None = None, limit: int = Query(500, ge=1, le=2000)):
     if scanner_id not in SC.BY_ID:
         raise ApiError(404, "not_found", "Scanner not found.")
+    limit = limit if isinstance(limit, int) else 500
     d = _date(date)
     with session_scope() as s:
         return SC.results(s, scanner_id, d, limit)

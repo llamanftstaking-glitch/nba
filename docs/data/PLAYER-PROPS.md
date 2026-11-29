@@ -41,3 +41,9 @@ It is contract-tested but **not verified against the live service** (no key). Pl
 normalised name restricted to the two teams in the game; unmatched players are dropped, never guessed.
 Historical quotes exist only from the day a provider is configured (see Measurement B in
 `docs/research/PLAYER-HISTORICAL-ANALYSIS.md`).
+
+## DraftKings via ESPN public data (0.9.0)
+DraftKings milestone ladders ("N+", one-sided) from ESPN's public core API are provider quotes (`origin = provider`,
+book DraftKings, side over, line N - 0.5) evaluated exactly like Kalshi ladders. Paired "Total" lines without a side label
+are stored as observations only and never quoted. Players are matched by ESPN athlete id only. See
+`docs/data/MARKET-OBSERVATIONS.md`. The Odds API is fetched on demand per game only.

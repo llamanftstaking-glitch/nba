@@ -25,13 +25,14 @@ A modular monolith on one server. Deliberately few moving parts: one Python pack
 | `ledger.py` | Paper tickets, settlement, forensic reports, results statistics, exposure/shared-risk simulation. |
 | `jobs.py` | 18 agent workflows, durable queue, worker, scheduler, operations status. |
 | `api.py`, `security.py` | Versioned read API, auth, CSRF, roles, rate limiting, audit log. |
+| `markets.py`, `scanners.py`, `api_parlay.py` | Parlay Pro (0.9.0): normalised multi-provider `market_observations` (Kalshi mirror, DraftKings via ESPN public data, Odds API on demand), six scanners over stored research, slate/board/compare/slip routes. See `docs/data/MARKET-OBSERVATIONS.md`, `docs/research/SCANNERS.md`. |
 
 ## Data model
 
 Reference: `seasons`, `teams`, `players`, `games`, `player_box`. Snapshots (append-only): `injury_snapshots`,
 `odds_snapshots`, `raw_payloads`. Research (append-only): `predictions`, `selections`, `combos`, `editions`,
 `research_events`, `model_evaluations`, `prediction_outcomes`. Ledger (append-only): `paper_tickets`,
-`paper_settlements`. Registry: `model_versions`. Operations: `jobs`, `agent_executions`, `heartbeats`,
+`paper_settlements`. Markets and scanners (append-only, 0.9.0): `market_observations`, `scanner_runs`, `scanner_records`; owner state: `parlay_slips`. Registry: `model_versions`. Operations: `jobs`, `agent_executions`, `heartbeats`,
 `provider_calls`, `settings`, `users`, `sessions`, `audit_log`, `research_findings`.
 
 Append-only is enforced by PostgreSQL triggers that reject `UPDATE`, `DELETE` and `TRUNCATE`

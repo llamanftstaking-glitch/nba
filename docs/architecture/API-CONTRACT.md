@@ -569,3 +569,37 @@ All `GET`, under `/api/v1`, session required. Everything shown must be a real re
 * JARVIS stream labels added: "Searching the basketball library", "Reading a knowledge record", "Building the player profile",
   "Building the team profile", "Checking knowledge coverage", "Listing knowledge sources",
   "Computing with/without-teammate splits", "Loading opponent context".
+
+## Parlay Pro (market observations, slips, scanners) — added 2026-11-29 (0.9.0)
+Shared contract with the frontend builder; field names as agreed, extensions additive only.
+* `GET /parlay/slate?date=` → `{date, games:[{game_id, label, tipoff_utc, status, home:{team_id, abbr, name, logo_url, score}, away:{…},
+  lineup_status:{home, away}, providers:{Kalshi:n, DraftKings:n, FanDuel:n|null, Fanatics:null}, observed_at}], providers:[{name, provider,
+  connected, last_observed_at, last_success_at, note}], edition, notes}`.
+* `GET /parlay/games/{game_id}/markets?category=popular|points|rebounds|assists|threes|pra|combos|defense|game|alternates` →
+  `{game_id, label, status, tipoff_utc, category, categories:[{id, label, available, count}], players:[{player_id, name, team_abbr,
+  headshot_url, lineup_status:{status, role}, injury_status, markets:[{market, stat, label, short, main_line:{threshold, book,
+  side_prices:{over, under}}|null, books:{<book>:{provider_label, main_line:{line, threshold, comparator, contract, over, under,
+  observation_ids}|null, n_lines, observed_at, unlabelled_pairs:[{threshold, thresholds, prices, observation_ids, note}]}},
+  selection_id|null, model:{prob, prob_low, prob_high, projection, classification, side, line, book, breakeven, evidence_score,
+  selection_id, main_line}|null, ladder:[…] (alternates only)}]}], game_markets:[…]|null (game only), edition_id, notes}`.
+  `main_line.threshold` is the half-point line (a DraftKings "25+" milestone is line 24.5). `defense` is an additive category.
+* `GET /parlay/players/{player_id}/research?stat=` → `{player, stat, label, averages:[{window, mean, n, min, max}], definition,
+  missed_games, game_log (last 20), next_game, minutes, usage|null, usage_note, availability, lineup, model:{projection, p10, p50, p90,
+  interval, model, note}|null, selections, market_history, notes}`.
+* `GET /parlay/compare?game_id=&stat=&player_id=` → `{game_id, player_id, stat, books:[{book, provider_label, connected, latest, observed_at,
+  history, threshold_changes, rules_text, availability, missing}], combined_quote:null, combined_quote_label:"UNAVAILABLE", notes}`.
+* `POST /parlay/slip/evaluate` `{legs:[{selection_id}|{market_observation_id}]}` (1–6) → `{n_legs, legs:[{leg, input, resolved, reason,
+  selection_id, label, game_id, market, side, line, book, price_american, prob, prob_low, prob_high, classification, model_status,
+  superseded}], all_resolved, joint_available, joint_prob, joint_low, joint_high, independent_prob, joint_unavailable_reasons, structure,
+  correlation, classification, warnings, shared_dependencies:{same_game, same_team, same_player}, combined_quote:null,
+  combined_quote_label:"UNAVAILABLE", combined_quote_note, notes}`.
+* `POST /parlay/slips` `{name, legs}` (owner) → `{id, name, legs, snapshot, created_at}`; `GET /parlay/slips` → `{items, total, note}`;
+  `POST /parlay/slips/{id}/delete` (owner) → `{id, deleted:true}`.
+* `POST /parlay/games/{game_id}/odds-api/refresh` (owner, additive) → `{available, reason?|odds_rows_appended, observations, credits_estimated}`.
+* `GET /scanners` → `{items:[{id, number, name, description, last_run:{id, at, date, trigger, games, markets, qualified, rejected,
+  missing_data, duration_ms}|null, runs_7d}], notes}`; `GET /scanners/{id}/results?date=` → `{scanner, date, run, records:[{id, run_id,
+  scanner, game_id, selection_id, market_observation_id, kind, status, rank, reason, detail, created_at, validation?, effective_status?}],
+  total, notes}`.
+* `/performance/strategies` adds groups of `kind` `category` (`category_single|top_one|top_two|sgp|cross`) and `legs` (`legs_2..5`) with
+  `effective_n, decided, distinct_selections, overlap_note`. Paper tickets carry `category`.
+

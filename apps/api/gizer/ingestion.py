@@ -296,6 +296,7 @@ def provider_status(s) -> list[dict]:
     cfg = get_settings()
     for name, configured, quota, cost in (
             ("kalshi", cfg.kalshi_enabled, None, 0.0), ("pbpstats", cfg.pbpstats_enabled, None, 0.0), ("espn", cfg.espn_enabled, None, 0.0),
+            ("espn_dk", cfg.espn_enabled and cfg.espn_dk_enabled, None, 0.0),
             ("oddsapi", bool(cfg.odds_api_key), cfg.odds_api_monthly_quota, cfg.odds_api_monthly_cost_usd)):
         last_ok = s.scalar(select(func.max(ProviderCall.called_at)).where(ProviderCall.provider == name,
                                                                           ProviderCall.ok.is_(True)))
