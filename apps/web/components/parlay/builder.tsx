@@ -1,7 +1,7 @@
 "use client";
 
 import * as Dialog from "@radix-ui/react-dialog";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -12,13 +12,15 @@ import { NA } from "@/components/ui/na";
 import { useReturnFocus } from "@/components/ui/sheet";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { panelId, tabId, Tabs } from "@/components/ui/tabs";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { useMe } from "@/lib/queries";
+import { Button } from "@/components/ui/button";
 import { DLink, useSelectedDate } from "@/lib/date";
 import { fmtDate, fmtLine, fmtTimeET, statLabel } from "@/lib/format";
 import type { ParlayCategory, ParlaySlateGame } from "@/lib/types";
 import { BookFilters, GameHeader, GameList, GameStrip } from "./games";
 import { MarketsView } from "./markets";
-import { BOOK_ORDER, bookOfProvider, fmtPrice, quoteObservations, sideText, sortSides } from "./model";
+import { BOOK_ORDER, bookOfProvider, fmtPrice } from "./model";
 import { ScannerView } from "./scanners";
 import { SlipPanel } from "./slip";
 import { SlipProvider, useSlip } from "./slip-store";
@@ -33,7 +35,9 @@ const VIEWS = [
 type ViewId = (typeof VIEWS)[number]["id"];
 const SCANNER_OF: Partial<Record<ViewId, string>> = { master_leg: "master_leg", top_one: "top_one", top_two: "top_two" };
 
-const DEFAULT_CATS: ParlayCategory[] = ["Popular", "Points", "Rebounds", "Assists", "Threes", "PRA", "Combos", "Game", "Alternates"].map((label) => ({ id: label.toLowerCase(), label, available: true, count: 0 }));
+// Short tab labels for the API's category ids; the API's own label is kept for screen readers when it differs.
+const SHORT: Record<string, string> = { popular: "Popular", points: "Points", rebounds: "Rebounds", assists: "Assists", threes: "Threes", pra: "PRA", combos: "Combos", defense: "Defense", game: "Game", alternates: "Alternates" };
+const DEFAULT_CATS: ParlayCategory[] = Object.entries(SHORT).map(([id, label]) => ({ id, label, available: true, count: 0 }));
 
 const BOOKS_KEY = "gizer.parlay.books.v1";
 function readBooks(): string[] | null {
@@ -106,9 +110,8 @@ function Header() {
 }
 
 /** Market comparison for the selected game: every book side by side, as observed. Nothing is combined. */
-function ComparisonView({ game, books, allBooks, onOpenGame }: { game: ParlaySlateGame; books: string[]; allBooks: { book: string; connected: boolean; note: string | null }[]; onOpenGame: (id: string) => void }) {
+function ComparisonView({ game, books, allBooks, gameLabels, onOpenGame }: { game: ParlaySlateGame; books: string[]; allBooks: { book: string; connected: boolean; note: string | null }[]; gameLabels: Record<string, string>; onOpenGame: (id: string) => void }) {
   const q = useQuery({ queryKey: ["parlay", "markets", game.game_id, "popular"], queryFn: () => api.parlayMarkets(game.game_id, "popular") });
-  const teams = { home: game.home.abbr, away: game.away.abbr };
   return (
     <div className="grid gap-8 [&>*]:min-w-0">
       <section aria-labelledby="cmp-title">
@@ -147,21 +150,30 @@ function ComparisonView({ game, books, allBooks, onOpenGame }: { game: ParlaySla
                         {p.name}
                       </th>
                       <td className="py-2 text-left">
-                        {m.stat ? statLabel(m.stat) : (m.label ?? m.market)} <span className="num font-bold">{m.main_line ? fmtLine(m.main_line.threshold) : ""}</span>
+                        {m.short || statLabel(m.stat)} <span className="num font-bold">{m.main_line ? fmtLine(m.main_line.threshold) : ""}</span>
                       </td>
                       {allBooks.map((b) => {
                         if (!b.connected) return <td key={b.book} className="py-2 text-2xs text-warn">Not connected</td>;
                         if (!books.includes(b.book)) return <td key={b.book} className="py-2 text-2xs text-faint">Hidden by filter</td>;
-                        const obs = quoteObservations(m.books[b.book]).sort(sortSides);
-                        if (!obs.length) return <td key={b.book} className="py-2 text-2xs text-faint">Not listed</td>;
+                        const bs = m.books[b.book];
+                        const ml = bs?.main_line ?? null;
+                        const unl = bs?.unlabelled_pairs ?? [];
+                        if (!bs || (!ml && !unl.length)) return <td key={b.book} className="py-2 text-2xs text-faint">Not listed</td>;
                         return (
                           <td key={b.book} className="py-2">
-                            {obs.map((o) => (
-                              <span key={o.id} className="block whitespace-nowrap">
-                                <span className={o.side === "unlabelled" ? "text-warn" : "text-soft"}>{sideText(o, teams)}</span> <span className="num font-bold">{fmtPrice(o) ?? <NA />}</span>
-                              </span>
-                            ))}
-                            <span className="num block text-2xs text-muted">observed {fmtTimeET(obs[0]?.observed_at) ?? "—"}</span>
+                            {ml && (
+                              <>
+                                <span className="block whitespace-nowrap">
+                                  <span className="text-soft">Over {fmtLine(ml.line)}</span> <span className="num font-bold">{fmtPrice(ml.over) ?? <NA />}</span>
+                                </span>
+                                <span className="block whitespace-nowrap">
+                                  <span className="text-soft">Under {fmtLine(ml.line)}</span> <span className="num font-bold">{fmtPrice(ml.under) ?? <NA />}</span>
+                                </span>
+                              </>
+                            )}
+                            {unl.length > 0 && <span className="block text-2xs text-warn">{unl.length} {unl.length === 1 ? "pair" : "pairs"}, side not labelled</span>}
+                            {bs.n_lines > 1 && <span className="block text-2xs text-muted">{bs.n_lines} lines listed</span>}
+                            <span className="num block text-2xs text-muted">observed {fmtTimeET(bs.observed_at) ?? "—"}</span>
                           </td>
                         );
                       })}
@@ -173,7 +185,41 @@ function ComparisonView({ game, books, allBooks, onOpenGame }: { game: ParlaySla
           </div>
         )}
       </section>
-      <ScannerView scannerId="market_coverage" title="Market coverage scanner" onOpenGame={onOpenGame} />
+      <ScannerView scannerId="market_coverage" title="Market coverage scanner" gameLabels={gameLabels} onOpenGame={onOpenGame} />
+    </div>
+  );
+}
+
+/** Owner only: one on-demand FanDuel fetch for this game through The Odds API. The API states why when it cannot. */
+function FanDuelFetch({ game, connected }: { game: ParlaySlateGame; connected: boolean }) {
+  const me = useMe();
+  const qc = useQueryClient();
+  const m = useMutation({
+    mutationFn: () => api.parlayOddsApiRefresh(game.game_id),
+    onSuccess: (r) => {
+      if (r.available) {
+        void qc.invalidateQueries({ queryKey: ["parlay", "markets", game.game_id] });
+        void qc.invalidateQueries({ queryKey: ["parlay", "slate"] });
+      }
+    },
+  });
+  if (me.data?.user.role !== "owner") return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" data-testid="pp-fanduel">
+      <Button size="sm" onClick={() => m.mutate()} disabled={m.isPending} data-testid="pp-fanduel-fetch">
+        {m.isPending ? "Fetching…" : "Fetch FanDuel prices"}
+      </Button>
+      {!m.data && !m.error && <span className="text-2xs text-muted">{connected ? "One request for this game, within the free monthly credit cap." : "FanDuel is not connected; the server will say why."}</span>}
+      {m.data && (
+        <span role="status" className={m.data.available ? "text-ink" : "text-warn"} data-testid="pp-fanduel-result">
+          {m.data.available ? `Fetched: ${m.data.observations ?? m.data.odds_rows_appended ?? 0} observations stored${m.data.credits_estimated !== undefined ? `, about ${m.data.credits_estimated} credits used` : ""}.` : `Not fetched: ${m.data.reason ?? "the server gave no reason."}`}
+        </span>
+      )}
+      {m.error && (
+        <span role="alert" className="text-bad">
+          Not fetched: {m.error instanceof ApiError ? m.error.message : "the request failed."}
+        </span>
+      )}
     </div>
   );
 }
@@ -206,6 +252,7 @@ function Workspace() {
 
   const slate = useQuery({ queryKey: ["parlay", "slate", date ?? "today"], queryFn: () => api.parlaySlate(date) });
   const games = useMemo(() => slate.data?.games ?? [], [slate.data]);
+  const gameLabels = useMemo(() => Object.fromEntries(games.map((g) => [g.game_id, g.label])), [games]);
   const game = games.find((g) => g.game_id === gameParam) ?? games[0] ?? null;
   const providers = useMemo(() => slate.data?.providers ?? [], [slate.data]);
   const connected = useMemo(() => providers.filter((p) => p.connected).map((p) => bookOfProvider(p.name)), [providers]);
@@ -227,7 +274,7 @@ function Workspace() {
   });
 
   const markets = useQuery({ queryKey: ["parlay", "markets", game?.game_id, category], queryFn: () => api.parlayMarkets(game!.game_id, category), enabled: Boolean(game) && view === "markets" });
-  const cats = (markets.data?.categories?.length ? markets.data.categories : DEFAULT_CATS).map((c) => ({ id: c.id, label: c.label, count: markets.data ? c.count : undefined, disabled: markets.data ? !c.available : false, hint: markets.data && !c.available ? "not available for this game" : undefined }));
+  const cats = (markets.data?.categories?.length ? markets.data.categories : DEFAULT_CATS).map((c) => ({ id: c.id, label: SHORT[c.id] ?? c.label, count: markets.data ? c.count : undefined, disabled: markets.data ? !c.available : false, hint: [SHORT[c.id] && SHORT[c.id] !== c.label ? `(${c.label})` : "", markets.data && !c.available ? "not available for this game" : ""].filter(Boolean).join(", ") || undefined }));
 
   const selectGame = (id: string) => {
     setGame(id);
@@ -265,6 +312,7 @@ function Workspace() {
   const content = !game ? null : view === "markets" ? (
     <div className="grid gap-4 [&>*]:min-w-0">
       <GameHeader g={game} />
+      <FanDuelFetch game={game} connected={Boolean(providers.find((p) => bookOfProvider(p.name) === "FanDuel")?.connected)} />
       <Tabs items={cats} value={category} onChange={(c) => setCat(c === "popular" ? null : c)} label="Market categories" scroll size="sm" tight idBase="pp-cat" />
       <div role="tabpanel" id={panelId("pp-cat")} aria-labelledby={tabId("pp-cat", category)} data-testid="pp-cat-panel">
         {cats.find((c) => c.id === category)?.disabled ? <EmptyState title={`No ${cats.find((c) => c.id === category)?.label ?? category} markets for this game.`}>Choose another category.</EmptyState> : <MarketsView game={game} category={category} books={books} />}
@@ -273,10 +321,10 @@ function Workspace() {
   ) : view === "compare" ? (
     <div className="grid gap-4 [&>*]:min-w-0">
       <GameHeader g={game} />
-      <ComparisonView game={game} books={books} allBooks={allBooks} onOpenGame={(id) => { setGame(id); setView(null); }} />
+      <ComparisonView game={game} books={books} allBooks={allBooks} gameLabels={gameLabels} onOpenGame={(id) => { setGame(id); setView(null); }} />
     </div>
   ) : (
-    <ScannerView key={view} scannerId={SCANNER_OF[view] ?? "master_leg"} title={VIEWS.find((v) => v.id === view)?.label ?? ""} date={date} onOpenGame={(id) => { setGame(id); setView(null); }} />
+    <ScannerView key={view} scannerId={SCANNER_OF[view] ?? "master_leg"} title={VIEWS.find((v) => v.id === view)?.label ?? ""} date={date} gameLabels={gameLabels} onOpenGame={(id) => { setGame(id); setView(null); }} />
   );
 
   return (

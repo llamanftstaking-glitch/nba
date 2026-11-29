@@ -990,41 +990,46 @@ export type InjuryChange = {
 };
 export type InjuryChangesResponse = { date: string; items: InjuryChange[]; notes: string[] };
 
-// ---------- Parlay Pro (the parlay-pro build contract: /parlay/* and /scanners*) ----------
-// Every price here is an observation a provider published and our server polled; every probability
-// is a registered model's output from the edition's Selection rows. Nothing is computed client-side.
 
-export type ParlayBook = "Kalshi" | "DraftKings" | "FanDuel" | "Fanatics" | "owner" | (string & {});
-export type ObservationSide = "over" | "under" | "yes" | "home" | "away" | "unlabelled";
-export type ObservationContract = "over_under" | "milestone" | "yes_no" | "spread" | "moneyline";
+// ---------- Parlay Pro (/parlay/* and /scanners*), shapes of apps/api/gizer/api_parlay.py (0.9.0) ----------
+// Every price is an observation a provider published and our server polled; every probability is a registered
+// model's output from the edition's Selection rows. Nothing is computed client-side.
 
-/** One row of `market_observations` (append-only). */
+export type ObservationSide = "over" | "under" | "yes" | "no" | "home" | "away" | "unlabelled";
+
+/** `markets.obs_dict`: one row of `market_observations` (append-only). */
 export type MarketObservation = {
   id: number;
   provider: string;
-  book: ParlayBook;
-  provider_market_id?: string | null;
-  game_id?: string | null;
-  player_id?: number | null;
-  market?: string | null;
-  stat?: string | null;
-  contract: ObservationContract;
-  side: ObservationSide;
+  provider_label: string;
+  book: string;
+  provider_market_id: string | null;
+  game_id: string | null;
+  player_id: number | null;
+  team_id?: number | null;
+  opponent_team_id?: number | null;
+  market: string | null;
+  stat: string | null;
+  contract: string;
+  side: ObservationSide | (string & {});
   threshold: number | null;
   comparator: "gt" | "gte" | "lt" | "lte" | null;
+  /** the equivalent half-point line ("25+" is 24.5) */
+  line: number | null;
   price_american: number | null;
   price_decimal: number | null;
-  price_format?: string | null;
-  status: "open" | "suspended" | "closed" | "unknown" | (string & {});
-  rules_text?: string | null;
-  original_description?: string | null;
-  source_updated_at?: string | null;
+  price_format: string | null;
+  status: string;
+  rules_text: string | null;
+  original_description: string | null;
+  source_updated_at: string | null;
   observed_at: string;
-  change?: "new" | "price" | "threshold" | "status" | "same" | null;
+  change: string | null;
+  interpretation?: string | null;
+  interpretation_note?: string | null;
 };
 
 export type ParlayTeam = { team_id: number; abbr: string; name: string; logo_url: string | null; score: number | null; record?: string | null };
-export type LineupFlag = "confirmed" | "projected" | "unknown" | (string & {});
 export type ParlaySlateGame = {
   game_id: string;
   label: string;
@@ -1032,120 +1037,186 @@ export type ParlaySlateGame = {
   status: string;
   home: ParlayTeam;
   away: ParlayTeam;
-  lineup_status: { home: LineupFlag | null; away: LineupFlag | null };
-  /** Open markets per book for this game; null means the book is not connected. */
+  lineup_status: { home: string | null; away: string | null };
+  /** Open markets per book; null means the book is not connected. */
   providers: Record<string, number | null>;
+  observed_at?: string | null;
 };
-export type ParlayProviderStatus = { name: string; connected: boolean; last_observed_at: string | null; note: string | null };
-export type ParlaySlate = { date: string; games: ParlaySlateGame[]; providers: ParlayProviderStatus[] };
+export type ParlayProviderStatus = { name: string; provider: string | null; connected: boolean; last_observed_at: string | null; last_success_at?: string | null; note: string | null };
+export type ParlaySlate = { date: string; games: ParlaySlateGame[]; providers: ParlayProviderStatus[]; edition?: unknown; notes?: string[] };
 
 export type ParlayCategory = { id: string; label: string; available: boolean; count: number };
-export type ParlayModel = { prob: number | null; prob_low: number | null; prob_high: number | null; projection: number | null; classification: string | null; side?: ObservationSide | null; threshold?: number | null };
-/** A book's quote for one market: a single observation, a list of them, or the observations by side. */
-export type BookSides = { sides: Partial<Record<ObservationSide, MarketObservation | MarketObservation[]>>; threshold?: number | null; observed_at?: string | null };
-export type BookQuote = MarketObservation | MarketObservation[] | BookSides;
+export type ParlayModel = {
+  prob: number | null;
+  prob_low: number | null;
+  prob_high: number | null;
+  projection: number | null;
+  classification: string | null;
+  side: string | null;
+  line: number | null;
+  book: string | null;
+  breakeven?: number | null;
+  evidence_score?: number | null;
+  selection_id: number | null;
+  main_line?: boolean | null;
+};
+export type BookLine = {
+  line: number;
+  threshold: number | null;
+  comparator: string | null;
+  contract?: string | null;
+  over: number | null;
+  under: number | null;
+  observation_ids: { over?: number; under?: number };
+};
+export type UnlabelledPair = { threshold: number | null; thresholds: number[]; prices: (number | null)[]; observation_ids: number[]; note: string };
+export type BookSummary = { provider_label: string; main_line: BookLine | null; n_lines: number; observed_at: string | null; unlabelled_pairs: UnlabelledPair[] };
+export type LadderRow = BookLine & { book: string; selection_id: number | null; model: ParlayModel | null };
 export type ParlayMarket = {
   market: string;
-  stat: string | null;
-  label?: string | null;
-  main_line: { threshold: number | null; side_prices: { over: number | null; under: number | null } } | null;
-  books: Record<string, BookQuote | null>;
+  stat: string;
+  label: string;
+  short: string;
+  main_line: { threshold: number; book: string; side_prices: { over: number | null; under: number | null } } | null;
+  books: Record<string, BookSummary>;
   selection_id: number | null;
   model: ParlayModel | null;
+  ladder?: LadderRow[];
 };
 export type ParlayPlayer = {
-  /** null for a game-line row (spread, total, moneyline) in the Game category. */
-  player_id: number | null;
-  name: string;
-  team_abbr: string | null;
-  headshot_url: string | null;
-  lineup_status: LineupFlag | null;
-  injury_status: string | null;
-  markets: ParlayMarket[];
-};
-export type ParlayMarketsResponse = { game_id: string; category: string; categories: ParlayCategory[]; players: ParlayPlayer[] };
-
-export type ResearchWindow = { key: string; label: string; requested: number | null; games: number; missed: number | null; average: number | null; note?: string | null };
-export type ResearchLogRow = { game_id?: string; date: string; opp_abbr: string | null; is_home: boolean | null; starter: boolean | null; min: number | null; value: number | null };
-export type ParlayPlayerResearch = {
   player_id: number;
   name: string;
   team_abbr: string | null;
   headshot_url: string | null;
+  lineup_status: { status: string | null; role: string | null } | null;
+  injury_status: string | null;
+  markets: ParlayMarket[];
+};
+export type GameMarket = { market: string; side: string; line: number | null; price_american: number | null; book: string | null; label: string | null; selection_id: number; model: ParlayModel | null };
+export type ParlayMarketsResponse = {
+  game_id: string;
+  label: string;
+  status: string;
+  tipoff_utc: string | null;
+  category: string;
+  categories: ParlayCategory[];
+  players: ParlayPlayer[];
+  game_markets: GameMarket[] | null;
+  edition_id?: number | null;
+  notes?: string[];
+};
+
+export type ResearchWindow = { window: string; mean: number | null; n: number; min?: number | null; max?: number | null };
+export type ResearchLogRow = { game_id?: string; date: string; opp_abbr: string | null; is_home: boolean | null; starter: boolean | null; min: number | null; value: number | null };
+export type ParlayPlayerResearch = {
+  player: { player_id: number; name: string; team_abbr: string | null; headshot_url: string | null; position?: string | null };
   stat: string;
-  definition?: string | null;
-  windows: ResearchWindow[];
+  label: string;
+  averages: ResearchWindow[];
+  definition: string | null;
+  missed_games: { n_listed: number; recent: { date: string; game_id: string; reason: string | null }[] } | null;
   game_log: ResearchLogRow[];
-  projected_minutes: { value: number | null; low: number | null; high: number | null; source?: string | null } | null;
-  usage_rate: number | null;
-  availability: { status: string | null; detail: string | null; source: string | null; observed_at: string | null } | null;
-  lineup_status: LineupFlag | null;
-  model: (ParlayModel & { model_name?: string | null; selection_id?: number | null }) | null;
+  next_game: { game_id: string; date: string; tipoff_utc: string | null } | null;
+  minutes: {
+    proj_min?: number | null;
+    band_low?: number | null;
+    band_high?: number | null;
+    proj_min_low?: number | null;
+    proj_min_high?: number | null;
+    classification?: string | null;
+    tier?: string | null;
+    l5?: number | null;
+    l10?: number | null;
+    model?: { name: string; version: string; status: string } | null;
+    uncertainty?: string | null;
+  } | null;
+  usage: { l10_mean: number; n: number } | null;
+  usage_note: string | null;
+  availability: { status: string | null; detail: string | null; source: string | null; source_published_at: string | null; ingested_at: string | null } | null;
+  lineup: { status: string; role: string | null; verified_at: string | null; note: string | null } | null;
+  model: { projection: number | null; p10: number | null; p50: number | null; p90: number | null; interval: string | null; model: { name: string; version: string; status: string } | null; note: string | null } | null;
+  selections: (ParlayModel & { side: string; line: number | null; book: string | null; price_american: number | null })[];
   market_history: MarketObservation[];
   notes?: string[];
 };
 
 export type CompareBook = {
   book: string;
-  provider: string | null;
+  provider_label: string;
   connected: boolean;
-  availability: string;
-  latest: MarketObservation | null;
+  latest: MarketObservation[];
   observed_at: string | null;
   history: MarketObservation[];
-  threshold_changes: { from: number | null; to: number | null; at: string }[];
-  rules_text: string | null;
+  threshold_changes: MarketObservation[];
+  rules_text: string[];
+  availability: string;
   missing: string[];
 };
-export type ParlayCompare = { game_id: string; player_id: number | null; stat: string | null; books: CompareBook[]; notes?: string[] };
+export type ParlayCompare = { game_id: string; player_id: number | null; stat: string; books: CompareBook[]; combined_quote: null; combined_quote_label: string; notes?: string[] };
 
 export type SlipLegRef = { selection_id: number } | { market_observation_id: number };
 export type SlipLegEvaluation = {
-  index: number;
-  selection_id: number | null;
-  market_observation_id: number | null;
-  label: string | null;
-  model_prob: number | null;
-  prob_low: number | null;
-  prob_high: number | null;
-  eligible: boolean;
+  leg: number;
+  input: Partial<{ selection_id: number; market_observation_id: number }>;
+  resolved: boolean;
   reason: string | null;
+  selection_id?: number;
+  label?: string | null;
+  game_id?: string;
+  game_label?: string | null;
+  market?: string;
+  subject_name?: string | null;
+  side?: string;
+  line?: number | null;
+  book?: string | null;
+  price_american?: number | null;
+  prob?: number | null;
+  prob_low?: number | null;
+  prob_high?: number | null;
+  classification?: string | null;
+  model_status?: string | null;
+  superseded?: boolean;
 };
-export type SharedDependency = { kind: string; description: string; legs: number[] };
+export type DependencyGroup = { key: string; selection_ids: number[] };
 export type SlipEvaluation = {
-  valid: boolean;
-  validation: string[];
+  n_legs: number;
   legs: SlipLegEvaluation[];
+  all_resolved: boolean;
+  joint_available: boolean;
   joint_prob: number | null;
   joint_low: number | null;
   joint_high: number | null;
-  independent_prob?: number | null;
-  method?: string | null;
-  joint_unavailable_reason?: string | null;
-  shared_dependencies: SharedDependency[];
-  combined_quote: { decimal: number | null; american: number | null; book: string; observed_at: string } | null;
-  combined_quote_label: string;
+  independent_prob: number | null;
+  joint_unavailable_reasons: string[];
+  structure: string | null;
+  correlation: { method?: string | null } | null;
+  classification: string | null;
   warnings: string[];
+  shared_dependencies: { same_game: DependencyGroup[]; same_team: DependencyGroup[]; same_player: DependencyGroup[] };
+  combined_quote: null | { decimal?: number | null; american?: number | null; book?: string | null; observed_at?: string | null };
+  combined_quote_label: string;
+  combined_quote_note: string | null;
+  notes?: string[];
 };
-export type SavedSlip = { id: number; name: string; legs: unknown[]; created_at: string };
+export type SavedSlip = { id: number; name: string; legs: SlipLegRef[]; snapshot: SlipEvaluation | null; created_at: string };
+export type OddsApiRefresh = { available: boolean; reason?: string; odds_rows_appended?: number; observations?: number; credits_estimated?: number };
 
-export type ScannerRun = { at: string; games: number; markets: number; qualified: number; rejected: number; missing_data: number; duration_ms: number | null };
-export type ScannerItem = { id: string; name: string; last_run: ScannerRun | null; runs_7d: number };
+export type ScannerRun = { id?: number; at: string | null; date?: string; trigger?: string | null; games: number; markets: number; qualified: number; rejected: number; missing_data: number; duration_ms: number | null; summary?: unknown };
+export type ScannerItem = { id: string; number: number; name: string; description: string; last_run: ScannerRun | null; runs_7d: number };
 export type ScannerRecord = {
   id: number | string;
-  game_id: string;
-  game_label: string;
+  run_id?: number;
+  scanner: string;
+  game_id: string | null;
+  selection_id: number | null;
+  market_observation_id: number | null;
+  kind: "record" | "abstention" | "summary" | (string & {});
   status: string;
   rank: number | null;
-  selection_id: number | null;
-  player_id: number | null;
-  player_name: string | null;
-  market: string | null;
-  stat: string | null;
-  side: string | null;
-  threshold: number | null;
-  label?: string | null;
-  model: { prob: number | null; prob_low: number | null; prob_high: number | null } | null;
   reason: string | null;
+  detail: Record<string, unknown> | null;
+  created_at?: string;
+  validation?: { status: string; reason: string | null; validated_at: string | null } | null;
+  effective_status?: string;
 };
-export type ScannerResults = { scanner_id: string; date: string; run: ScannerRun | null; records: ScannerRecord[]; notes?: string[] };
+export type ScannerResults = { scanner: string; date: string; run: ScannerRun | null; records: ScannerRecord[]; total: number; notes?: string[] };

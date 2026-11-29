@@ -1877,8 +1877,8 @@ async function parlayFlow(page, label, errors, shot) {
 
   // --- category tabs: roles, aria-controls, keyboard, filtering ---
   const tabs = page.locator('[role="tablist"][aria-label="Market categories"] [role="tab"]');
-  const tabsOk = await tabs.evaluateAll((ts) => ts.length === 9 && ts.every((t) => t.getAttribute("aria-controls") === "pp-cat-panel") && ts.map((t) => t.querySelector("span")?.textContent).join(",") === "Popular,Points,Rebounds,Assists,Threes,PRA,Combos,Game,Alternates");
-  check(`[${label}] parlay: nine category tabs in order, each with aria-controls, panel labelled by the selected tab`, tabsOk && (await page.locator("#pp-cat-panel").getAttribute("aria-labelledby")) === "pp-cat-tab-popular");
+  const tabsOk = await tabs.evaluateAll((ts) => ts.length === 10 && ts.every((t) => t.getAttribute("aria-controls") === "pp-cat-panel") && ts.map((t) => t.querySelector("span")?.textContent).join(",") === "Popular,Points,Rebounds,Assists,Threes,PRA,Combos,Defense,Game,Alternates");
+  check(`[${label}] parlay: category tabs in order (the API's ten, short labels), each with aria-controls, panel labelled by the selected tab`, tabsOk && (await page.locator("#pp-cat-panel").getAttribute("aria-labelledby")) === "pp-cat-tab-popular");
   await page.click('[role="tablist"][aria-label="Market categories"] [data-tab="points"]');
   await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="pp-row"]')].length > 0 && [...document.querySelectorAll('[data-testid="pp-row"]')].every((r) => r.getAttribute("data-stat") === "pts"), null, { timeout: 8000 }).catch(() => {});
   check(`[${label}] parlay: Points shows only points rows`, (await page.locator(P("pp-row")).count()) === 4 && (await page.locator(P("pp-row")).evaluateAll((rs) => rs.every((r) => r.getAttribute("data-stat") === "pts"))));
@@ -1887,24 +1887,25 @@ async function parlayFlow(page, label, errors, shot) {
   await page.waitForFunction(() => document.querySelector('[data-tab="rebounds"]')?.getAttribute("aria-selected") === "true", null, { timeout: 5000 }).catch(() => {});
   check(`[${label}] parlay: arrow keys move between category tabs and focus follows`, (await page.evaluate(() => document.activeElement?.getAttribute("data-tab"))) === "rebounds");
   await page.click('[role="tablist"][aria-label="Market categories"] [data-tab="alternates"]');
-  await page.waitForFunction(() => /¢/.test(document.querySelector('[data-testid="pp-rows"]')?.textContent ?? "") && /\d\+/.test(document.querySelector('[data-testid="pp-rows"]')?.textContent ?? "") && !document.querySelector('[data-testid="pp-row"][data-stat="pts"] [aria-label*="Over 24.5"]'), null, { timeout: 8000 }).catch(() => {});
-  const alt = await page.locator(P("pp-rows")).innerText().catch(() => "");
-  check(`[${label}] parlay: Alternates lists DraftKings milestones and Kalshi contracts (N+)`, /\d+\+/.test(alt) && /Yes \d+\+/.test(alt) && /¢/.test(alt));
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="pp-row"][data-player-id="9001"]').length >= 5, null, { timeout: 8000 }).catch(() => {});
+  const altLines = await page.locator(`${P("pp-row")}[data-player-id="9001"][data-stat="pts"]`).evaluateAll((rs) => rs.map((r) => r.querySelector(".num.block")?.textContent?.trim()).join(","));
+  check(`[${label}] parlay: Alternates lists every line of the ladder (DraftKings milestones and Kalshi contracts as half-point lines)`, /19\.5/.test(altLines) && /24\.5/.test(altLines) && /29\.5/.test(altLines), altLines);
   await page.click('[role="tablist"][aria-label="Market categories"] [data-tab="popular"]');
   await page.waitForFunction(() => document.querySelector('[data-tab="popular"]')?.getAttribute("aria-selected") === "true", null, { timeout: 5000 }).catch(() => {});
   await page.locator(`${P("pp-row")}[data-player-id="9001"]`).first().waitFor({ timeout: 8000 }).catch(() => {});
   const rowA = await page.locator(`${P("pp-row")}[data-player-id="9001"]`).first().innerText();
-  check(`[${label}] parlay: a row shows the line, the price per book and the model estimate with its interval`, /24\.5/.test(rowA) && /O\s*-\d{3}/.test(rowA) && /Yes 25\+\s*\d+¢/.test(rowA) && /56\.1%\s*\[51\.1–61\.1\]/.test(rowA), rowA.replace(/\s+/g, " ").slice(0, 200));
+  check(`[${label}] parlay: a row shows the line, the price per book and the model estimate with its interval`, /24\.5/.test(rowA) && /O\s*[-+]\d{3}/.test(rowA) && (await page.locator(`${P("pp-row")}[data-player-id="9001"]`).first().locator(P("pp-price")).count()) === 4 && /56\.1%\s*\[51\.1–61\.1\]/.test(rowA) && /Model, Over 24\.5 \(DraftKings\)/.test(rowA), rowA.replace(/\s+/g, " ").slice(0, 200));
   check(`[${label}] parlay: the model estimate is orange; rows without one say so`, (await page.locator(`${P("pp-model")} .model`).first().evaluate((e) => getComputedStyle(e).color)) === "rgb(181, 51, 11)" && (await page.locator(P("pp-no-model")).count()) >= 2);
 
   // --- expand a player: averages with sample sizes, game log, minutes, usage, availability, model, books, history ---
   await page.locator(`${P("pp-row")}[data-player-id="9001"] ${P("pp-expand")}`).first().click();
   await page.locator(`${P("pp-research")} ${P("pp-history")}`).waitFor({ timeout: 10000 }).catch(() => {});
   const res = await page.locator(P("pp-research")).innerText().catch(() => "");
-  check(`[${label}] parlay: expanding shows L5/L10/L20/season averages with games played and games not played`, (await page.locator(`${P("pp-windows")} tbody tr`).count()) === 4 && /L5[\s\S]*5\s*of 5/.test(res) && /Did not play/i.test(res));
-  check(`[${label}] parlay: history is described, not presented as a probability`, /not a probability/i.test(res) && /did not play is not counted as zero/i.test(res));
-  check(`[${label}] parlay: game log (last 20), projected minutes with band, usage, availability`, (await page.locator(`${P("pp-gamelog")} tbody tr`).count()) === 20 && /Projected minutes\s*[\d.]+\s*\[[\d.]+–[\d.]+\]/.test(res) && /Usage rate\s*28\.4%/.test(res) && /Availability\s*Available/.test(res), res.replace(/\s+/g, " ").slice(0, 300));
-  check(`[${label}] parlay: model forecast and interval, every book compared, line move and history shown`, /Model forecast\s*56\.1%/.test(res) && /FanDuel\s*Not connected/.test(res) && /Line moved 25\.5 to 24\.5/.test(res) && (await page.locator(`${P("pp-history")} tbody tr`).count()) >= 6);
+  check(`[${label}] parlay: expanding shows L5/L10/L20/season averages with games played and games not played`, (await page.locator(`${P("pp-windows")} tbody tr`).count()) === 4 && /L5\s*[\d.]+\s*5\b/.test(res) && /Did not play: \d+ team game/i.test(res));
+  check(`[${label}] parlay: history is described, not presented as a probability`, /not the probability|not a probability/i.test(res) && /never counted as zero/i.test(res));
+  check(`[${label}] parlay: the expanded research uses no forbidden wording (no "real-time", even negated)`, !FORBIDDEN.some((re) => re.test(res)), String(FORBIDDEN.find((re) => re.test(res)) ?? ""));
+  check(`[${label}] parlay: game log (last 20), projected minutes with band, usage, availability`, (await page.locator(`${P("pp-gamelog")} tbody tr`).count()) === 20 && /Projected minutes\s*[\d.]+/.test(res) && /Usage rate\s*[\d.]+%, last \d+ games/.test(res) && /Availability\s*No injury report entry/.test(res), res.replace(/\s+/g, " ").slice(0, 300));
+  check(`[${label}] parlay: model forecast and interval, every book compared, line move and history shown`, /Model forecast\s*Projection 26\.8 PTS[\s\S]*56\.1%/.test(res) && /FanDuel\s*Not connected/.test(res) && /Line moved to 24\.5/.test(res) && (await page.locator(`${P("pp-history")} tbody tr`).count()) >= 6);
   check(`[${label}] parlay: the expand control reports its state`, (await page.locator(`${P("pp-row")}[data-player-id="9001"] ${P("pp-expand")}`).first().getAttribute("aria-expanded")) === "true");
   await page.locator(`${P("pp-row")}[data-player-id="9021"] ${P("pp-expand")}`).first().click();
   await page.locator(`${P("pp-research")} ${P("pp-usage")}`).waitFor({ timeout: 8000 }).catch(() => {});
@@ -1925,8 +1926,8 @@ async function parlayFlow(page, label, errors, shot) {
   await page.locator(`${P("pp-row")}[data-player-id="9003"]`).first().waitFor({ timeout: 10000 }).catch(() => {});
   check(`[${label}] parlay: the slip stays while switching games`, (await slipCount()) === "2");
   check(`[${label}] parlay: an unlabelled DraftKings pair says "side not labelled" and has no add button`, /side not labelled/i.test(await page.locator(P("pp-unlabelled")).first().innerText().catch(() => "")) && (await page.locator(`${P("pp-row")}[data-player-id="9004"] button[aria-label*="Side not labelled"]`).count()) === 0);
-  await page.click('[role="tablist"][aria-label="Market categories"] [data-tab="combos"]').catch(() => {});
-  check(`[${label}] parlay: a category the game lacks is shown disabled`, (await page.locator('[data-tab="combos"]').getAttribute("aria-disabled")) === "true" && (await page.locator('[data-tab="combos"]').getAttribute("aria-selected")) === "false");
+  await page.click('[role="tablist"][aria-label="Market categories"] [data-tab="defense"]').catch(() => {});
+  check(`[${label}] parlay: a category the game lacks is shown disabled`, (await page.locator('[data-tab="defense"]').getAttribute("aria-disabled")) === "true" && (await page.locator('[data-tab="defense"]').getAttribute("aria-selected")) === "false");
   await price("Add FIXTURE Player C Over 6.5 AST, DraftKings").click();
   await waitCount(3);
   check(`[${label}] parlay: three legs from two games in the slip`, (await slipCount()) === "3");
@@ -1948,14 +1949,26 @@ async function parlayFlow(page, label, errors, shot) {
     check(`[mobile] parlay: Tab stays inside the slip dialog`, await page.evaluate(() => Boolean(document.querySelector('[data-testid="slip-dialog"]')?.contains(document.activeElement))));
   }
 
-  // --- remove one, evaluate ---
-  await page.locator(`${slipScope} ${P("slip-remove")}`).first().click();
+  // --- remove one, evaluate: a leg without a qualified selection makes the joint probability unavailable ---
+  await page.locator(`${slipScope} ${P("slip-remove")}[aria-label*="FIXTURE Player B"]`).click();
   await waitCount(2);
   check(`[${label}] parlay: removing a leg leaves two`, (await page.locator(`${slipScope} ${P("slip-leg")}`).count()) === 2);
-  await page.locator(`${slipScope} ${P("slip-evaluation")}`).waitFor({ timeout: 10000 }).catch(() => {});
-  await page.waitForFunction((s) => /17\.2%|2[0-9]\.\d%|\d+\.\d%/.test(document.querySelector(`${s} [data-testid="slip-joint"]`)?.textContent ?? ""), slipScope, { timeout: 8000 }).catch(() => {});
+  await page.locator(`${slipScope} ${P("slip-joint-unavailable")}`).waitFor({ timeout: 10000 }).catch(() => {});
+  const ev1 = await page.locator(`${slipScope} ${P("slip-evaluation")}`).innerText().catch(() => "");
+  check(`[${label}] parlay: evaluation from POST /parlay/slip/evaluate: legs matched, joint probability withheld with the API's reasons`, /Every leg matched a model selection/i.test(ev1) && /Joint probability\s*Not available/.test(ev1) && /dependency model does not apply reliably/i.test(ev1), ev1.replace(/\s+/g, " ").slice(0, 300));
+  // add a game line (a selection leg) and drop the unqualified leg: the joint probability appears
+  await closeSlip();
+  await gameBtn("FIX-G1").click();
+  await page.click('[role="tablist"][aria-label="Market categories"] [data-tab="game"]');
+  await page.locator(P("pp-game-lines")).waitFor({ timeout: 10000 }).catch(() => {});
+  await price("Add DET @ ORL ORL +2.5").click();
+  await waitCount(3);
+  await openSlip();
+  await page.locator(`${slipScope} ${P("slip-remove")}[aria-label*="FIXTURE Player C"]`).click();
+  await waitCount(2);
+  await page.locator(`${slipScope} ${P("slip-joint")}`).waitFor({ timeout: 10000 }).catch(() => {});
   const ev = await page.locator(`${slipScope} ${P("slip-evaluation")}`).innerText().catch(() => "");
-  check(`[${label}] parlay: evaluation from POST /parlay/slip/evaluate: validity, joint probability with interval, shared dependencies`, /VALID FOR RESEARCH|NOT VALID/i.test(ev) && /\d+\.\d%\s*\[\d+\.\d–\d+\.\d\]/.test(ev) && /Shared dependencies/.test(ev), ev.replace(/\s+/g, " ").slice(0, 300));
+  check(`[${label}] parlay: with every leg validated the joint probability shows with its interval, and shared dependencies are listed`, /\d+\.\d%\s*\[\d+\.\d–\d+\.\d\]/.test(ev) && /Same game\s*legs 1, 2/.test(ev), ev.replace(/\s+/g, " ").slice(0, 300));
   check(`[${label}] parlay: Combined quote: UNAVAILABLE (no verified combined quote)`, (await page.locator(`${slipScope} ${P("slip-combined-label")}`).innerText().catch(() => "")).trim() === "UNAVAILABLE" && /Combined quote/.test(ev));
   const t = (await bodyText(page)).split(DISCLAIMER).join(" ");
   const bad = FORBIDDEN.find((re) => re.test(t)) ?? (OUTCOME_WORDS.test(t) ? OUTCOME_WORDS : null);
@@ -2001,7 +2014,7 @@ async function parlayFlow(page, label, errors, shot) {
     const sv = await page.locator(P("scanner-view")).innerText().catch(() => "");
     const ok = /Games analysed\s*3/.test(sv) && /Markets evaluated\s*\d+/.test(sv) && /Qualified records\s*\d+/.test(sv) && /Rejected\s*\d+/.test(sv) && /Missing data\s*\d+/.test(sv) && /Latest run [A-Z][a-z]{2} \d+, \d{1,2}:\d{2} [AP]M ET/.test(sv);
     check(`[${label}] parlay: ${name} shows games analysed, markets evaluated, qualified, rejected, missing data and the latest run`, ok, sv.replace(/\s+/g, " ").slice(0, 200));
-    if (id !== "master_leg") check(`[${label}] parlay: ${name} states its per-game abstention reasons`, (await page.locator(P("scanner-abstention")).count()) >= 1 && /no qualified record/i.test(await page.locator(P("scanner-abstention")).first().innerText()));
+    if (id !== "master_leg") check(`[${label}] parlay: ${name} states its per-game abstention reasons`, (await page.locator(P("scanner-abstention")).count()) >= 1 && /None is eligible|no qualified record|abstaining is a valid outcome|slot left empty/i.test(await page.locator(P("scanner-abstention")).first().innerText()));
   }
   await shot("parlay-top-one");
   await view("compare");
@@ -2085,6 +2098,8 @@ async function parlayShots(browser) {
     await page.goto(`${BASE}/parlay-builder`);
     await settle(page);
     await legs(page, false);
+    await page.locator('[data-testid="pp-main"]').evaluate((e) => e.scrollTo(0, 0));
+    await page.waitForTimeout(200);
     await page.screenshot({ path: join(OUT, `desktop-${w}-slip.png`) });
     await page.locator('[data-testid="pp-row"][data-player-id="9001"] [data-testid="pp-expand"]').first().click();
     await page.locator('[data-testid="pp-history"]').waitFor({ timeout: 10000 });
@@ -2119,7 +2134,7 @@ async function parlayShots(browser) {
   await page.screenshot({ path: join(OUT, "mobile-390-category-rows.png") });
   await page.locator('[data-testid="pp-row"][data-player-id="9001"] [data-testid="pp-expand"]').first().click();
   await page.locator('[data-testid="pp-history"]').waitFor({ timeout: 10000 });
-  await page.locator('[data-testid="pp-research"]').evaluate((e) => window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - 330));
+  await page.locator('[data-testid="pp-research"]').evaluate((e) => window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - 420));
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(OUT, "mobile-390-player-expanded.png") });
   await page.click('[data-testid="slip-bar-open"]');

@@ -13,6 +13,10 @@
   per-game abstention reasons; zero results shown plainly.
 * Phone: sticky date and game strip, category tabs, 44px price buttons, bottom "Slip · N legs" bar opening a
   full-screen dialog.
+* Types, mock and UI follow the response shapes of the backend branch `feature/parlay-pro-api` (book summaries with
+  observation ids, ladders, `game_markets`, `defense` category, research and evaluation shapes, scanner records);
+  owner control "Fetch FanDuel prices" calls the on-demand Odds API refresh and shows the server's reason when it
+  refuses. Player legs are sent as observations (the API matches them to selections), game lines as selections.
 * `Tabs` primitive: optional `aria-controls` wiring (`idBase`), disabled tabs, tighter spacing.
 * Mock API: FIXTURE implementations of the parlay-pro contract endpoints; smoke suite: new Parlay Builder section
   (`SMOKE_ONLY=parlay`), owner-review screenshots (`SMOKE_ONLY=parlay-shots`). Docs: `docs/design/parlay-builder/README.md`.

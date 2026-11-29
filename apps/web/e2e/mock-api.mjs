@@ -1431,26 +1431,31 @@ const page = (items, q) => {
 };
 
 // ---------- Parlay Pro (FIXTURE): normalized multi-provider observations, slip, scanners ----------
-// Every price is a FIXTURE observation; every probability is read from a FIXTURE Selection row above.
-// Nothing here computes a probability for a market that has no selection.
+// Shapes follow apps/api/gizer/api_parlay.py (branch feature/parlay-pro-api, 0.9.0). Every price is a FIXTURE
+// observation; every probability is read from a FIXTURE Selection row above. Nothing here computes a probability
+// for a market that has no selection.
 const PP_PROVIDERS = [
-  { name: "Kalshi", connected: true, last_observed_at: iso(14), note: "FIXTURE: public exchange data, read-only, polled about every 5 minutes." },
-  { name: "DraftKings (via ESPN public data)", connected: true, last_observed_at: iso(22), note: "FIXTURE: DraftKings lines as republished in ESPN's public data. Paired lines without a side label are stored as unlabelled and never shown as over or under." },
-  { name: "FanDuel", connected: false, last_observed_at: null, note: "Not connected (needs the free Odds API key)" },
-  { name: "Fanatics", connected: false, last_observed_at: null, note: "Not connected (no free source)" },
+  { name: "Kalshi", provider: "kalshi", connected: true, last_observed_at: iso(14), last_success_at: iso(14), note: "FIXTURE: public exchange market data, read-only. Polled every few minutes while games are upcoming." },
+  { name: "DraftKings (via ESPN public data)", provider: "espn_dk", connected: true, last_observed_at: iso(22), last_success_at: iso(22), note: "FIXTURE: ESPN's public listing of DraftKings markets: unofficial, may change or stop without notice. Milestones (N+) are one-sided; paired 'Total' lines carry no side label and are shown unlabelled." },
+  { name: "FanDuel", provider: "oddsapi", connected: false, last_observed_at: null, last_success_at: null, note: "Not connected (needs the free Odds API key)" },
+  { name: "Fanatics", provider: null, connected: false, last_observed_at: null, last_success_at: null, note: "Not connected (no free source)" },
 ];
 const PP_PROVIDER_OF = { Kalshi: "kalshi", DraftKings: "espn_dk" };
-// Players in the parlay fixture. Extra players (902x) only exist here; their logs are generated below.
+const PP_PROVIDER_LABEL = { kalshi: "Kalshi", espn_dk: "DraftKings (via ESPN public data)", oddsapi: "The Odds API" };
+const PP_NOT_REALTIME = "FIXTURE: observations come from our server polling each source on a schedule; they are not real-time.";
+const PP_UNLABELLED_NOTE = "FIXTURE: DraftKings publishes this line as two prices with no side label; the side cannot be identified, so it is not an over/under quote and is never used by the research pipeline.";
+// The fixture selections were quoted at "FIXTUREBOOK"; in this section that book stands for DraftKings.
+const selBook = (s) => (s.book === "FIXTUREBOOK" ? "DraftKings" : s.book);
 const PP_PLAYERS = [
-  { id: 9001, game: "FIX-G1", injury: null, base: { pts: 25.9, reb: 4.2, ast: 8.8, fg3m: 2.1 } },
-  { id: 9021, name: "FIXTURE Player G", team: "DET", game: "FIX-G1", injury: "Questionable", detail: "FIXTURE knee", base: { pts: 14.6, reb: 5.3, ast: 2.4, fg3m: 1.7 } },
-  { id: 9022, name: "FIXTURE Player H", team: "DET", game: "FIX-G1", injury: "Probable", detail: null, base: { pts: 9.8, reb: 7.1, ast: 1.3, fg3m: 0.6 } },
-  { id: 9002, game: "FIX-G1", injury: null, base: { pts: 14.2, reb: 8.1, ast: 3.0, fg3m: 1.2 } },
-  { id: 9003, game: "FIX-G2", injury: null, base: { pts: 16.9, reb: 3.6, ast: 6.7, fg3m: 2.4 } },
-  { id: 9004, game: "FIX-G2", injury: "Questionable", detail: "FIXTURE wrist", base: { pts: 12.0, reb: 2.5, ast: 3.5, fg3m: 2.3 } },
-  { id: 9005, game: "FIX-G3", injury: null, base: { pts: 26.3, reb: 12.4, ast: 9.1, fg3m: 1.0 } },
-  { id: 9023, name: "FIXTURE Player I", team: "DEN", game: "FIX-G3", injury: "Doubtful", detail: "FIXTURE hamstring", base: { pts: 11.2, reb: 3.9, ast: 2.1, fg3m: 1.9 } },
-  { id: 9024, name: "FIXTURE Player K", team: "LAL", game: "FIX-G3", injury: null, base: { pts: 21.4, reb: 6.6, ast: 5.2, fg3m: 2.8 } },
+  { id: 9001, game: "FIX-G1", injury: null, role: "starter", base: { pts: 25.9, reb: 4.2, ast: 8.8, fg3m: 2.1, stl: 1.4, blk: 0.4, tov: 2.6 } },
+  { id: 9021, name: "FIXTURE Player G", team: "DET", game: "FIX-G1", injury: "Questionable", detail: "FIXTURE knee", role: "starter", base: { pts: 14.6, reb: 5.3, ast: 2.4, fg3m: 1.7 } },
+  { id: 9022, name: "FIXTURE Player H", team: "DET", game: "FIX-G1", injury: "Probable", detail: null, role: "bench", base: { pts: 9.8, reb: 7.1, ast: 1.3, fg3m: 0.6 } },
+  { id: 9002, game: "FIX-G1", injury: null, role: "bench", base: { pts: 14.2, reb: 8.1, ast: 3.0, fg3m: 1.2 } },
+  { id: 9003, game: "FIX-G2", injury: null, role: null, base: { pts: 16.9, reb: 3.6, ast: 6.7, fg3m: 2.4 } },
+  { id: 9004, game: "FIX-G2", injury: "Questionable", detail: "FIXTURE wrist", role: "starter", base: { pts: 12.0, reb: 2.5, ast: 3.5, fg3m: 2.3 } },
+  { id: 9005, game: "FIX-G3", injury: null, role: "starter", base: { pts: 26.3, reb: 12.4, ast: 9.1, fg3m: 1.0, stl: 1.1, blk: 1.6, tov: 3.1 } },
+  { id: 9023, name: "FIXTURE Player I", team: "DEN", game: "FIX-G3", injury: "Doubtful", detail: "FIXTURE hamstring", role: "bench", base: { pts: 11.2, reb: 3.9, ast: 2.1, fg3m: 1.9 } },
+  { id: 9024, name: "FIXTURE Player K", team: "LAL", game: "FIX-G3", injury: null, role: "starter", base: { pts: 21.4, reb: 6.6, ast: 5.2, fg3m: 2.8 } },
 ].map((p) => {
   const known = PLAYERS.find((x) => x.id === p.id);
   return { ...p, name: p.name ?? known.name, team: p.team ?? known.team_abbr };
@@ -1458,10 +1463,9 @@ const PP_PLAYERS = [
 const PP_GAME = (id) => GAMES_TODAY.find((g) => g.id === id);
 const ppLineup = (gameId, abbr) => {
   const g = PP_GAME(gameId);
-  if (!g) return null;
-  return g.home.abbr === abbr ? g.lineup.home.status : g.lineup.away.status;
+  if (!g) return "unknown";
+  return (g.home.abbr === abbr ? g.lineup.home.status : g.lineup.away.status) ?? "unknown";
 };
-// logs for the parlay-only players (deterministic)
 for (const p of PP_PLAYERS) {
   if (LOGS.has(p.id)) continue;
   const r = rnd(p.id * 104729);
@@ -1469,27 +1473,33 @@ for (const p of PP_PLAYERS) {
   LOGS.set(p.id, Array.from({ length: 22 }, (_, i) => {
     const v = (base, spread) => Math.max(0, Math.round(base + (r() - 0.5) * 2 * spread));
     const pts = v(p.base.pts, 7), reb = v(p.base.reb, 3), ast = v(p.base.ast, 3);
-    return { game_id: `FIX-LOG-${p.id}-${i}`, date: shift(TODAY, -(1 + i * 2 + (i > 9 ? 3 : 0))), opp_abbr: opps[i % opps.length], is_home: i % 2 === 1, starter: p.id !== 9022, min: v(p.id === 9022 ? 22 : 30, 5), pts, reb, ast, fg3m: v(p.base.fg3m, 2), pra: pts + reb + ast };
+    return { game_id: `FIX-LOG-${p.id}-${i}`, date: shift(TODAY, -(1 + i * 2 + (i > 9 ? 3 : 0))), opp_abbr: opps[i % opps.length], is_home: i % 2 === 1, starter: p.id !== 9022, min: v(p.id === 9022 ? 22 : 30, 5), pts, reb, ast, fg3m: v(p.base.fg3m, 2), stl: v(1, 1), blk: v(0.5, 1), tov: v(2, 2), pra: pts + reb + ast, usage: null };
   }));
 }
-const PP_STATS = { pts: "Points", reb: "Rebounds", ast: "Assists", fg3m: "Three-pointers made", pra: "Pts + Reb + Ast", pr: "Pts + Reb", pa: "Pts + Ast", ra: "Reb + Ast" };
+const PP_STAT_NAME = { pts: "Points", reb: "Rebounds", ast: "Assists", fg3m: "Three-pointers made", pra: "Points + rebounds + assists", pr: "Points + rebounds", pa: "Points + assists", ra: "Rebounds + assists", stl: "Steals", blk: "Blocks", tov: "Turnovers" };
+const PP_STAT_SHORT = { pts: "PTS", reb: "REB", ast: "AST", fg3m: "3PM", pra: "PRA", pr: "PR", pa: "PA", ra: "RA", stl: "STL", blk: "BLK", tov: "TOV" };
 const ppBase = (p, stat) => ({ pra: p.base.pts + p.base.reb + p.base.ast, pr: p.base.pts + p.base.reb, pa: p.base.pts + p.base.ast, ra: p.base.reb + p.base.ast }[stat] ?? p.base[stat]);
 const ppSelection = (pid, stat) => TODAY_SELECTIONS.find((s) => s.subject_id === pid && s.market === `player_${stat}`) ?? null;
 const ppClosed = (gameId) => liveRow(PP_GAME(gameId)).status === "final";
+const lineOf = (o) => (o.threshold == null ? null : o.comparator === "gte" ? o.threshold - 0.5 : o.threshold);
+const centsToAmerican = (c) => (c >= 50 ? -Math.round((100 * c) / (100 - c)) : Math.round((100 * (100 - c)) / c));
 
 let obsId = 40000;
 const OBS = [];
 const OBS_BY_ID = new Map();
 function ob(o) {
   const book = o.book;
+  const provider = PP_PROVIDER_OF[book] ?? "manual";
   const row = {
-    id: ++obsId, provider: PP_PROVIDER_OF[book] ?? "manual", book, provider_market_id: o.pmid, game_id: o.game_id, player_id: o.player_id ?? null,
+    id: ++obsId, provider, provider_label: PP_PROVIDER_LABEL[provider] ?? provider, book, provider_market_id: o.pmid, game_id: o.game_id, player_id: o.player_id ?? null,
     team_id: o.team_id ?? null, opponent_team_id: o.opp_id ?? null, market: o.market, stat: o.stat ?? null, contract: o.contract, side: o.side,
-    threshold: o.threshold ?? null, comparator: o.comparator ?? null, price_american: o.price_american ?? null,
+    threshold: o.threshold ?? null, comparator: o.comparator ?? null, line: null, price_american: o.price_american ?? null,
     price_decimal: o.price_decimal ?? (o.price_american == null ? null : +dec(o.price_american).toFixed(3)), price_format: o.price_format ?? "american",
     status: o.status ?? "open", rules_text: o.rules_text ?? null, original_description: o.desc ?? null,
-    source_updated_at: iso((o.age ?? 22) + 3), observed_at: iso(o.age ?? 22), change: o.change ?? "same",
+    source_updated_at: iso((o.age ?? 22) + 3), observed_at: iso(o.age ?? 22), change: o.change ?? "new",
+    interpretation: o.side === "unlabelled" ? "unlabelled" : "normalized", interpretation_note: o.side === "unlabelled" ? PP_UNLABELLED_NOTE : null,
   };
+  row.line = lineOf(row);
   OBS.push(row);
   OBS_BY_ID.set(row.id, row);
   return row;
@@ -1503,7 +1513,8 @@ for (const p of PP_PLAYERS) {
   const team = T[p.team], oppAbbr = g.home.abbr === p.team ? g.away.abbr : g.home.abbr;
   const status = ppClosed(p.game) ? "closed" : "open";
   const common = { game_id: p.game, player_id: p.id, team_id: team.id, opp_id: T[oppAbbr].id, status };
-  for (const stat of Object.keys(PP_STATS)) {
+  for (const stat of Object.keys(PP_STAT_NAME)) {
+    if (ppBase(p, stat) == null) continue;
     if (p.id === 9004 && stat !== "pts" && stat !== "fg3m") continue; // FIXTURE: thin coverage for Player D
     if (["pr", "pa", "ra"].includes(stat) && p.game === "FIX-G2") continue; // FIXTURE: no combo markets in BOS @ NYK
     const sel = ppSelection(p.id, stat);
@@ -1511,280 +1522,302 @@ for (const p of PP_PLAYERS) {
     const seed = p.id * 31 + stat.length * 7 + Math.round(line * 10);
     const pmid = `FIX-DK-${p.id}-${stat}`;
     if (UNLABELLED.has(`${p.id}:${stat}`)) {
-      for (const k of [0, 1]) ob({ ...common, book: "DraftKings", pmid: `${pmid}-${k}`, market: `player_${stat}`, stat, contract: "over_under", side: "unlabelled", threshold: line, comparator: null, price_american: k ? priceFor(seed + 1, -104, 108) : priceFor(seed, -128, -112), desc: `FIXTURE: Total ${PP_STATS[stat]} ${line} (no side label in the public data)` });
+      ob({ ...common, book: "DraftKings", pmid: `${pmid}:u1`, market: `player_${stat}`, stat, contract: "over_under", side: "unlabelled", threshold: line, comparator: null, price_american: priceFor(seed, -128, -112), desc: `FIXTURE: DraftKings Total ${PP_STAT_NAME[stat]} ${line}` });
+      ob({ ...common, book: "DraftKings", pmid: `${pmid}:u2`, market: `player_${stat}`, stat, contract: "over_under", side: "unlabelled", threshold: line, comparator: null, price_american: priceFor(seed + 1, -104, 108), desc: `FIXTURE: DraftKings Total ${PP_STAT_NAME[stat]} ${line}` });
     } else {
       const over = priceFor(seed, -125, -102), under = priceFor(seed + 3, -118, 104);
-      // Player A's points line moved from 25.5 to 24.5 earlier today: the history keeps both.
-      if (p.id === 9001 && stat === "pts") {
+      if (p.id === 9001 && stat === "pts") { // the line moved from 25.5 to 24.5 earlier today; history keeps both
         ob({ ...common, book: "DraftKings", pmid, market: "player_pts", stat, contract: "over_under", side: "over", threshold: 25.5, comparator: "gt", price_american: -110, age: 300, change: "new", desc: "FIXTURE: Over 25.5 points" });
         ob({ ...common, book: "DraftKings", pmid, market: "player_pts", stat, contract: "over_under", side: "under", threshold: 25.5, comparator: "lt", price_american: -110, age: 300, change: "new", desc: "FIXTURE: Under 25.5 points" });
         ob({ ...common, book: "DraftKings", pmid, market: "player_pts", stat, contract: "over_under", side: "over", threshold: 24.5, comparator: "gt", price_american: -120, age: 140, change: "threshold", desc: "FIXTURE: Over 24.5 points" });
         ob({ ...common, book: "DraftKings", pmid, market: "player_pts", stat, contract: "over_under", side: "under", threshold: 24.5, comparator: "lt", price_american: 100, age: 140, change: "threshold", desc: "FIXTURE: Under 24.5 points" });
       }
-      ob({ ...common, book: "DraftKings", pmid, market: `player_${stat}`, stat, contract: "over_under", side: "over", threshold: line, comparator: "gt", price_american: over, change: p.id === 9001 && stat === "pts" ? "price" : "same", desc: `FIXTURE: Over ${line} ${PP_STATS[stat].toLowerCase()}` });
-      ob({ ...common, book: "DraftKings", pmid, market: `player_${stat}`, stat, contract: "over_under", side: "under", threshold: line, comparator: "lt", price_american: under, change: p.id === 9001 && stat === "pts" ? "price" : "same", desc: `FIXTURE: Under ${line} ${PP_STATS[stat].toLowerCase()}` });
+      ob({ ...common, book: "DraftKings", pmid, market: `player_${stat}`, stat, contract: "over_under", side: "over", threshold: line, comparator: "gt", price_american: over, change: p.id === 9001 && stat === "pts" ? "price" : "new", desc: `FIXTURE: Over ${line} ${PP_STAT_NAME[stat].toLowerCase()}` });
+      ob({ ...common, book: "DraftKings", pmid, market: `player_${stat}`, stat, contract: "over_under", side: "under", threshold: line, comparator: "lt", price_american: under, change: p.id === 9001 && stat === "pts" ? "price" : "new", desc: `FIXTURE: Under ${line} ${PP_STAT_NAME[stat].toLowerCase()}` });
     }
-    // DraftKings milestones ("N+") for the three counting stats
+    // DraftKings milestones ("N+", one-sided) for the three counting stats, never on the over/under line itself
     if (["pts", "reb", "ast"].includes(stat) && p.game !== "FIX-G2") {
       const step = stat === "pts" ? 5 : 2;
       const mid = Math.max(step, Math.round(ppBase(p, stat) / step) * step);
-      [mid - step, mid, mid + step].filter((n) => n > 0).forEach((n, i) => ob({ ...common, book: "DraftKings", pmid: `FIX-DKM-${p.id}-${stat}-${n}`, market: `player_${stat}`, stat, contract: "milestone", side: "over", threshold: n, comparator: "gte", price_american: priceFor(seed + n, ...[[-340, -245], [100, 150], [240, 360]][i]), desc: `FIXTURE: ${n}+ ${PP_STATS[stat].toLowerCase()}` }));
+      [mid - step, mid, mid + step].filter((n) => n > 0 && n - 0.5 !== line).forEach((n, i) => ob({ ...common, book: "DraftKings", pmid: `FIX-DKM-${p.id}-${stat}-${n}`, market: `player_${stat}`, stat, contract: "milestone", side: "over", threshold: n, comparator: "gte", price_american: priceFor(seed + n, ...[[-340, -245], [100, 150], [240, 360]][Math.min(i, 2)]), desc: `FIXTURE: ${n}+ ${PP_STAT_NAME[stat].toLowerCase()}` }));
     }
-    // Kalshi points contracts ("N or more"), yes side only
+    // Kalshi points contracts ("N or more"): YES and NO, priced in cents and shown as American odds
     if (stat === "pts" && p.game !== "FIX-G2" && p.id !== 9022) {
       const mid = Math.round(ppBase(p, "pts") / 5) * 5;
       for (const n of [mid - 5, mid, mid + 5]) {
-        const cents = Math.max(4, Math.min(96, Math.round(50 + (ppBase(p, "pts") - n) * 6)));
-        ob({ ...common, book: "Kalshi", pmid: `KXFIX-${p.id}-PTS${n}`, market: "player_pts", stat, contract: "yes_no", side: "yes", threshold: n, comparator: "gte", price_american: null, price_decimal: +(100 / cents).toFixed(3), price_format: "cents", age: 14,
-          rules_text: `FIXTURE rules: resolves Yes if ${p.name} records ${n} or more points in the game, per the official box score. If the player does not play, the contract resolves per the exchange's rules.`,
-          desc: `FIXTURE: ${p.name}: ${n}+ points` });
+        const yes = Math.max(4, Math.min(96, Math.round(50 + (ppBase(p, "pts") - n) * 6)));
+        const rules = `FIXTURE rules: resolves Yes if ${p.name} records ${n} or more points in the game, per the official box score.`;
+        ob({ ...common, book: "Kalshi", pmid: `KXFIX-${p.id}-PTS${n}`, market: "player_pts", stat, contract: "yes_no", side: "yes", threshold: n, comparator: "gte", price_american: centsToAmerican(yes), price_decimal: +(100 / yes).toFixed(3), price_format: "cents", age: 14, rules_text: rules, desc: `FIXTURE: ${p.name}: ${n}+ points` });
+        ob({ ...common, book: "Kalshi", pmid: `KXFIX-${p.id}-PTS${n}`, market: "player_pts", stat, contract: "yes_no", side: "no", threshold: n, comparator: "gte", price_american: centsToAmerican(100 - yes + 2), price_decimal: +(100 / (100 - yes + 2)).toFixed(3), price_format: "cents", age: 14, rules_text: rules, desc: `FIXTURE: ${p.name}: ${n}+ points` });
       }
     }
   }
 }
-// game lines (DraftKings via the ESPN scoreboard odds)
-for (const g of GAMES_TODAY) {
-  const status = ppClosed(g.id) ? "closed" : "open";
-  const sp = g.quotes.find((q) => q.market === "spread" && q.side === "home");
-  const tot = g.quotes.find((q) => q.market === "total" && q.side === "over");
-  if (!sp || !tot) continue; // FIXTURE: BOS @ NYK has no game lines
-  const c = { game_id: g.id, status, team_id: g.home.id, opp_id: g.away.id };
-  ob({ ...c, book: "DraftKings", pmid: `FIX-DK-${g.id}-spread`, market: "spread", contract: "spread", side: "home", threshold: sp.line, price_american: -110, desc: `FIXTURE: ${g.home.abbr} ${sp.line > 0 ? "+" : ""}${sp.line}` });
-  ob({ ...c, book: "DraftKings", pmid: `FIX-DK-${g.id}-spread`, market: "spread", contract: "spread", side: "away", threshold: -sp.line, price_american: -110, desc: `FIXTURE: ${g.away.abbr} ${-sp.line > 0 ? "+" : ""}${-sp.line}` });
-  ob({ ...c, book: "DraftKings", pmid: `FIX-DK-${g.id}-total`, market: "total", contract: "over_under", side: "over", threshold: tot.line, comparator: "gt", price_american: -112, desc: `FIXTURE: Over ${tot.line}` });
-  ob({ ...c, book: "DraftKings", pmid: `FIX-DK-${g.id}-total`, market: "total", contract: "over_under", side: "under", threshold: tot.line, comparator: "lt", price_american: -108, desc: `FIXTURE: Under ${tot.line}` });
-  ob({ ...c, book: "DraftKings", pmid: `FIX-DK-${g.id}-ml`, market: "moneyline", contract: "moneyline", side: "home", price_american: sp.line > 0 ? 118 : -245, desc: `FIXTURE: ${g.home.abbr} moneyline` });
-  ob({ ...c, book: "DraftKings", pmid: `FIX-DK-${g.id}-ml`, market: "moneyline", contract: "moneyline", side: "away", price_american: sp.line > 0 ? -138 : 200, desc: `FIXTURE: ${g.away.abbr} moneyline` });
-}
-// the latest observation of each (provider_market_id, side, threshold) is the current quote
+// the latest observation of each (provider, provider_market_id, side)
 const latestObs = (rows) => {
   const m = new Map();
   for (const r of rows) {
-    const k = `${r.provider_market_id}|${r.side}|${r.side === "unlabelled" ? r.id : ""}`;
+    const k = `${r.provider}|${r.provider_market_id}|${r.side}`;
     const cur = m.get(k);
-    if (!cur || new Date(r.observed_at) > new Date(cur.observed_at)) m.set(k, r);
+    if (!cur || r.id > cur.id) m.set(k, r);
   }
   return [...m.values()];
 };
 const CURRENT = latestObs(OBS);
 
-const PP_CATS = [["popular", "Popular"], ["points", "Points"], ["rebounds", "Rebounds"], ["assists", "Assists"], ["threes", "Threes"], ["pra", "PRA"], ["combos", "Combos"], ["game", "Game"], ["alternates", "Alternates"]];
-const CAT_STATS = { points: ["pts"], rebounds: ["reb"], assists: ["ast"], threes: ["fg3m"], pra: ["pra"], combos: ["pr", "pa", "ra"] };
-const ppModel = (s) => (s && s.prob != null ? { prob: s.prob, prob_low: s.prob_low, prob_high: s.prob_high, projection: s.projection, classification: s.classification, side: s.side, threshold: s.line } : null);
-const ppPlayerRow = (p, markets) => ({ player_id: p.id, name: p.name, team_abbr: p.team, headshot_url: HEAD[p.id] ?? null, lineup_status: ppLineup(p.game, p.team), injury_status: p.injury, markets });
-function ppMainMarket(p, stat) {
-  const rows = CURRENT.filter((o) => o.player_id === p.id && o.stat === stat);
-  const dk = rows.filter((o) => o.book === "DraftKings" && o.contract === "over_under");
-  if (!dk.length) return null;
-  const line = dk[0].threshold;
-  const sel = ppSelection(p.id, stat);
-  const kalshi = rows.filter((o) => o.book === "Kalshi").sort((a, b) => Math.abs(a.threshold - (line + 0.5)) - Math.abs(b.threshold - (line + 0.5)))[0] ?? null;
-  const over = dk.find((o) => o.side === "over"), under = dk.find((o) => o.side === "under");
-  const books = { DraftKings: over || under ? { sides: { over, under } } : { sides: { unlabelled: dk } } };
-  if (kalshi) books.Kalshi = kalshi;
-  return { market: `player_${stat}`, stat, label: PP_STATS[stat], main_line: { threshold: line, side_prices: { over: over?.price_american ?? null, under: under?.price_american ?? null } }, books, selection_id: sel?.id ?? null, model: sel && sel.line === line ? ppModel(sel) : null };
-}
-function ppCategoryPlayers(gameId, cat) {
-  const players = PP_PLAYERS.filter((p) => p.game === gameId);
-  if (cat === "game") {
-    const g = PP_GAME(gameId);
-    const rows = CURRENT.filter((o) => o.game_id === gameId && o.player_id == null);
-    const line = (market, label) => {
-      const rs = rows.filter((o) => o.market === market);
-      if (!rs.length) return null;
-      const sel = TODAY_SELECTIONS.find((s) => s.game_id === gameId && s.market === market && !s.market.startsWith("player_"));
-      const sides = Object.fromEntries(rs.map((o) => [o.side, o]));
-      const thr = market === "total" ? rs[0].threshold : market === "spread" ? sides.home?.threshold ?? null : null;
-      const matches = Boolean(sel) && (market === "moneyline" || (market === "total" ? sel.line === thr : sel.line === sides[sel.side]?.threshold));
-      return { market, stat: null, label, main_line: market === "total" ? { threshold: thr, side_prices: { over: sides.over?.price_american ?? null, under: sides.under?.price_american ?? null } } : null, books: { DraftKings: { sides } }, selection_id: sel?.id ?? null, model: matches ? ppModel(sel) : null };
-    };
-    return [["spread", "Spread"], ["total", "Total points"], ["moneyline", "Moneyline"]].map(([m, l]) => {
-      const mk = line(m, l);
-      return mk ? { player_id: null, name: `${g.label} ${l.toLowerCase()}`, team_abbr: null, headshot_url: null, lineup_status: null, injury_status: null, markets: [mk] } : null;
-    }).filter(Boolean);
-  }
-  if (cat === "alternates") {
-    return players.map((p) => {
-      const rows = CURRENT.filter((o) => o.player_id === p.id && (o.contract === "milestone" || o.contract === "yes_no"));
-      const keys = [...new Set(rows.map((o) => `${o.stat}|${o.threshold}`))];
-      const markets = keys.map((k) => {
-        const [stat, n] = k.split("|");
-        const at = rows.filter((o) => o.stat === stat && String(o.threshold) === n);
-        const books = {};
-        for (const o of at) books[o.book] = o;
-        return { market: `player_${stat}`, stat, label: `${n}+ ${PP_STATS[stat].toLowerCase()}`, main_line: null, books, selection_id: null, model: null };
-      }).sort((a, b) => a.stat.localeCompare(b.stat) || a.label.localeCompare(b.label, undefined, { numeric: true }));
-      return markets.length ? ppPlayerRow(p, markets) : null;
-    }).filter(Boolean);
-  }
-  const stats = cat === "popular" ? null : CAT_STATS[cat];
-  return players.map((p) => {
-    let markets;
-    if (stats) markets = stats.map((s) => ppMainMarket(p, s)).filter(Boolean);
-    else {
-      // Popular: the points line, plus any market the edition has a selection for
-      const withSel = Object.keys(PP_STATS).filter((s) => s !== "pts" && ppSelection(p.id, s));
-      markets = ["pts", ...withSel].map((s) => ppMainMarket(p, s)).filter(Boolean);
+const PP_CATS = [["popular", "Popular", ["pts", "reb", "ast", "fg3m", "pra"]], ["points", "Points", ["pts"]], ["rebounds", "Rebounds", ["reb"]], ["assists", "Assists", ["ast"]], ["threes", "Threes", ["fg3m"]], ["pra", "Points + rebounds + assists", ["pra"]], ["combos", "Combinations", ["pr", "pa", "ra", "pra"]], ["defense", "Steals, blocks, turnovers", ["stl", "blk", "tov"]], ["game", "Game lines", []], ["alternates", "Alternate lines", Object.keys(PP_STAT_NAME)]];
+const PROD_MODELS = new Set(["FIXTURE-props-gbm", "FIXTURE-game-elo"]); // FIXTURE: treated as validated in this section so the joint-probability path renders
+const ppModel = (s) => (s && s.prob != null ? { prob: s.prob, prob_low: s.prob_low, prob_high: s.prob_high, projection: s.projection, classification: s.invalidated ? "invalidated" : s.classification, side: s.side, line: s.line, book: selBook(s), breakeven: s.breakeven, evidence_score: s.evidence_score, selection_id: s.id, main_line: null } : null);
+const selFor = (pid, market, book, line, side) => TODAY_SELECTIONS.find((s) => s.subject_id === pid && s.market === market && selBook(s) === book && s.line === line && s.side === side) ?? null;
+function bookView(obs) {
+  const lines = new Map();
+  const unl = new Map();
+  let observed = null;
+  for (const o of obs) {
+    observed = !observed || o.observed_at > observed ? o.observed_at : observed;
+    if (o.status !== "open") continue;
+    if (o.side === "unlabelled") {
+      const k = o.provider_market_id.split(":")[0];
+      unl.set(k, [...(unl.get(k) ?? []), o]);
+      continue;
     }
-    return markets.length ? ppPlayerRow(p, markets) : null;
-  }).filter(Boolean);
+    const ln = o.line;
+    if (ln == null) continue;
+    const slot = lines.get(ln) ?? { line: ln, threshold: o.threshold, comparator: o.comparator, contract: o.contract, over: null, under: null, observation_ids: {} };
+    const side = { yes: "over", no: "under" }[o.side] ?? o.side;
+    if (side === "over" || side === "under") { slot[side] = o.price_american; slot.observation_ids[side] = o.id; }
+    lines.set(ln, slot);
+  }
+  const priced = [...lines.values()].filter((x) => x.over != null);
+  const main = priced.length ? priced.sort((a, b) => Math.abs(1 / dec(a.over) - 0.5) - Math.abs(1 / dec(b.over) - 0.5) || a.line - b.line)[0] : null;
+  return {
+    main_line: main, n_lines: lines.size, lines: [...lines.values()].sort((a, b) => a.line - b.line), observed_at: observed,
+    unlabelled_pairs: [...unl.values()].map((ps) => { const ths = [...new Set(ps.map((p) => p.threshold).filter((t) => t != null))].sort((a, b) => a - b); return { threshold: ths.length === 1 ? ths[0] : null, thresholds: ths, prices: ps.map((p) => p.price_american), observation_ids: ps.map((p) => p.id), note: PP_UNLABELLED_NOTE }; }),
+  };
 }
-function parlayMarkets(gameId, cat) {
-  const categories = PP_CATS.map(([id, label]) => {
-    const n = ppCategoryPlayers(gameId, id).reduce((a, p) => a + p.markets.length, 0);
-    return { id, label, available: n > 0, count: n };
-  });
-  const c = categories.find((x) => x.id === cat) ? cat : "popular";
-  return { game_id: gameId, category: c, categories, players: ppCategoryPlayers(gameId, c) };
+function ppMarketEntry(p, stat, books, alternates) {
+  const market = `player_${stat}`;
+  const bv = Object.fromEntries(Object.entries(books).map(([b, xs]) => [b, bookView(xs)]));
+  let main = null;
+  for (const b of ["DraftKings", "Kalshi", "FanDuel"]) {
+    const ml = bv[b]?.main_line;
+    if (ml) { main = { threshold: ml.line, book: b, side_prices: { over: ml.over, under: ml.under } }; break; }
+  }
+  const sel = main ? selFor(p.id, market, main.book, main.threshold, "over") ?? selFor(p.id, market, main.book, main.threshold, "under") : null;
+  const entry = {
+    market, stat, label: PP_STAT_NAME[stat], short: PP_STAT_SHORT[stat], main_line: main,
+    books: Object.fromEntries(Object.entries(bv).map(([b, x]) => [b, { provider_label: PP_PROVIDER_LABEL[PP_PROVIDER_OF[b]] ?? b, main_line: x.main_line, n_lines: x.n_lines, observed_at: x.observed_at, unlabelled_pairs: x.unlabelled_pairs }])),
+    selection_id: sel?.id ?? null, model: ppModel(sel),
+  };
+  if (alternates) {
+    entry.ladder = Object.entries(bv).flatMap(([b, x]) => x.lines.map((ln) => {
+      const s = selFor(p.id, market, b, ln.line, "over") ?? selFor(p.id, market, b, ln.line, "under");
+      return { line: ln.line, threshold: ln.threshold, comparator: ln.comparator, over: ln.over, under: ln.under, observation_ids: ln.observation_ids, book: b, selection_id: s?.id ?? null, model: ppModel(s) };
+    })).sort((a, b) => a.line - b.line || a.book.localeCompare(b.book));
+  }
+  return entry;
+}
+function parlayMarkets(gameId, category) {
+  const g = PP_GAME(gameId);
+  const cat = PP_CATS.find((c) => c[0] === category);
+  if (!cat) return { __status: 422, ...err("invalid_request", `FIXTURE: category must be one of ${PP_CATS.map((c) => c[0]).join(", ")}`) };
+  const obs = CURRENT.filter((o) => o.game_id === gameId && o.player_id != null);
+  const grouped = new Map();
+  for (const o of obs) {
+    const k = `${o.player_id}|${o.stat}`;
+    const books = grouped.get(k) ?? {};
+    (books[o.book] ??= []).push(o);
+    grouped.set(k, books);
+  }
+  const sels = TODAY_SELECTIONS.filter((s) => s.game_id === gameId);
+  const counts = Object.fromEntries(PP_CATS.map((c) => [c[0], 0]));
+  for (const k of grouped.keys()) { const st = k.split("|")[1]; for (const [cid, , stats] of PP_CATS) if (stats.includes(st)) counts[cid]++; }
+  counts.game = sels.filter((s) => !s.market.startsWith("player_")).length;
+  const players = new Map();
+  for (const [k, books] of grouped) {
+    const [pid, st] = k.split("|");
+    if (!cat[2].includes(st)) continue;
+    const p = PP_PLAYERS.find((x) => x.id === Number(pid));
+    if (!p) continue;
+    const row = players.get(p.id) ?? { player_id: p.id, name: p.name, team_abbr: p.team, headshot_url: HEAD[p.id] ?? null, lineup_status: { status: ppLineup(p.game, p.team), role: p.role }, injury_status: p.injury, markets: [] };
+    row.markets.push(ppMarketEntry(p, st, books, category === "alternates"));
+    players.set(p.id, row);
+  }
+  const order = Object.keys(PP_STAT_NAME);
+  const plist = [...players.values()].sort((a, b) => (a.team_abbr ?? "").localeCompare(b.team_abbr ?? "") || b.markets.length - a.markets.length || a.name.localeCompare(b.name));
+  for (const r of plist) r.markets.sort((a, b) => order.indexOf(a.stat) - order.indexOf(b.stat));
+  const game_markets = category === "game" ? sels.filter((s) => !s.market.startsWith("player_")).sort((a, b) => a.market.localeCompare(b.market) || a.side.localeCompare(b.side)).map((s) => ({ market: s.market, side: s.side, line: s.line, price_american: s.price_american, book: selBook(s), label: s.market_label, selection_id: s.id, model: ppModel(s) })) : null;
+  return {
+    game_id: gameId, label: g.label, status: liveRow(g).status, tipoff_utc: g.tipoff_utc, category,
+    categories: PP_CATS.map(([id, label]) => ({ id, label, available: counts[id] > 0, count: counts[id] })),
+    players: plist, game_markets, edition_id: 3,
+    notes: [PP_NOT_REALTIME, "FIXTURE: model numbers are the latest edition's estimates for that exact line; a market without one shows none.", "FIXTURE: DraftKings milestones (N+) are one-sided; there is no under price for them."],
+  };
 }
 function parlaySlate(date) {
   const games = (GAMES[date] ?? []).map((g) => {
     const lr = liveRow(g);
-    const n = (book) => CURRENT.filter((o) => o.game_id === g.id && o.book === book && o.status === "open").length;
-    const team = (t, side) => ({ team_id: t.id, abbr: t.abbr, name: t.name, logo_url: t.logo_url, score: lr[side].score, record: null });
-    return { game_id: g.id, label: g.label, tipoff_utc: g.tipoff_utc, status: lr.status, home: team(g.home, "home"), away: team(g.away, "away"), lineup_status: { home: g.lineup.home.status, away: g.lineup.away.status }, providers: date === TODAY ? { Kalshi: n("Kalshi"), DraftKings: n("DraftKings"), FanDuel: null, Fanatics: null } : { Kalshi: 0, DraftKings: 0, FanDuel: null, Fanatics: null } };
+    const n = (book) => new Set(CURRENT.filter((o) => o.game_id === g.id && o.book === book && o.status === "open").map((o) => o.provider_market_id)).size;
+    const team = (t, side) => ({ team_id: t.id, abbr: t.abbr, name: t.name, logo_url: t.logo_url, score: lr[side].score });
+    return { game_id: g.id, label: g.label, tipoff_utc: g.tipoff_utc, status: lr.status, home: team(g.home, "home"), away: team(g.away, "away"), lineup_status: { home: g.lineup.home.status, away: g.lineup.away.status }, providers: { Kalshi: date === TODAY ? n("Kalshi") : 0, DraftKings: date === TODAY ? n("DraftKings") : 0, FanDuel: null, Fanatics: null }, observed_at: lr.status === "scheduled" ? null : lr.observed_at };
   });
-  return { date, games, providers: PP_PROVIDERS };
+  return { date, games, providers: PP_PROVIDERS, edition: date === TODAY ? { id: 3, key: `FIXTURE-${TODAY}-update-v1`, kind: "update" } : null, notes: [PP_NOT_REALTIME, "FIXTURE: provider counts are listed markets currently open in our latest observation."] };
 }
 function ppResearch(pid, stat) {
   const p = PP_PLAYERS.find((x) => x.id === pid);
   if (!p) return null;
   const logs = LOGS.get(pid) ?? [];
-  const value = (g) => statOf(g, stat);
-  const win = (key, label, n) => {
-    const rows = n ? logs.slice(0, n) : logs;
-    return { key, label, requested: n, games: rows.length, missed: n ? (pid === 9021 && n >= 10 ? 2 : 0) : null, average: rows.length ? +(rows.reduce((a, g) => a + value(g), 0) / rows.length).toFixed(1) : null, note: rows.length ? null : "FIXTURE: no appearances stored" };
-  };
+  const val = (g) => statOf(g, stat);
+  const win = (rows, label) => (rows.length ? { window: label, mean: +(rows.reduce((a, g) => a + val(g), 0) / rows.length).toFixed(2), n: rows.length, min: Math.min(...rows.map(val)), max: Math.max(...rows.map(val)) } : { window: label, mean: null, n: 0 });
+  const g = PP_GAME(p.game);
+  const sels = TODAY_SELECTIONS.filter((s) => s.subject_id === pid && s.market === `player_${stat}`).map((s) => ({ selection_id: s.id, side: s.side, line: s.line, book: selBook(s), price_american: s.price_american, ...(ppModel(s) ?? { prob: null }) }));
+  const m10 = logs.length ? avg(logs.slice(0, 10), "min") : null;
   const sel = ppSelection(pid, stat);
-  const hasMin = logs.length > 0;
-  const m10 = hasMin ? avg(logs.slice(0, 10), "min") : null;
+  const usageRows = logs.slice(0, 10).filter((x) => x.usage != null);
   return {
-    player_id: pid, name: p.name, team_abbr: p.team, headshot_url: HEAD[pid] ?? null, stat,
-    definition: "FIXTURE: averages over the player's appearances only; a game the player did not play is not counted as zero.",
-    windows: [win("L5", "L5", 5), win("L10", "L10", 10), win("L20", "L20", 20), win("season", "Season", null)],
-    game_log: logs.slice(0, 20).map((g) => ({ game_id: g.game_id, date: g.date, opp_abbr: g.opp_abbr, is_home: g.is_home, starter: g.starter, min: g.min, value: value(g) })),
-    projected_minutes: hasMin ? { value: +(m10 * 0.98).toFixed(1), low: +(m10 * 0.98 - 5).toFixed(1), high: +(m10 * 0.98 + 4).toFixed(1), source: "FIXTURE-minutes-ridge 0.1.0 (candidate)" } : null,
-    usage_rate: pid === 9001 ? 0.284 : null,
-    availability: { status: p.injury ?? "Available", detail: p.detail ?? null, source: "FIXTURE-injury-feed", observed_at: iso(190) },
-    lineup_status: ppLineup(p.game, p.team),
-    model: sel && sel.prob != null ? { ...ppModel(sel), model_name: `${sel.model?.name} ${sel.model?.version} (${sel.model?.status})`, selection_id: sel.id } : null,
-    market_history: OBS.filter((o) => o.player_id === pid && o.stat === stat).sort((a, b) => new Date(b.observed_at) - new Date(a.observed_at)),
-    notes: ["FIXTURE: counts and averages of past games are descriptive and are not a probability."],
+    player: { player_id: pid, name: p.name, team_abbr: p.team, headshot_url: HEAD[pid] ?? null, position: PLAYERS.find((x) => x.id === pid)?.position ?? null },
+    stat, label: PP_STAT_NAME[stat],
+    averages: [win(logs.slice(0, 5), "L5"), win(logs.slice(0, 10), "L10"), win(logs.slice(0, 20), "L20"), win(logs, "season")],
+    definition: "FIXTURE: windows count the player's most recent appearances (games with recorded minutes). Games the player missed are listed separately and are never counted as zero production.",
+    missed_games: pid === 9021 ? { n_listed: 2, recent: [{ date: shift(TODAY, -6), game_id: "FIX-MISS-1", team_id: 1, opp_team_id: 3, reason: "FIXTURE: knee soreness" }, { date: shift(TODAY, -12), game_id: "FIX-MISS-2", team_id: 1, opp_team_id: 5, reason: "Did not appear (reason not published by the source)" }] } : { n_listed: 0, recent: [] },
+    game_log: logs.slice(0, 20).map((x) => ({ game_id: x.game_id, date: x.date, opp_abbr: x.opp_abbr, is_home: x.is_home, min: x.min, value: val(x), starter: x.starter ?? null })),
+    next_game: g ? { game_id: g.id, date: g.date, tipoff_utc: g.tipoff_utc } : null,
+    minutes: m10 == null ? null : { proj_min: +(m10 * 0.98).toFixed(1), classification: "FIXTURE rotation", tier: "30–34.9", l5: avg(logs.slice(0, 5), "min"), l10: m10, model: { name: "FIXTURE-minutes-blend", version: "1.0.0", status: "candidate" }, uncertainty: "FIXTURE: the minutes model has not passed its gate." },
+    usage: usageRows.length ? { l10_mean: +(usageRows.reduce((a, x) => a + x.usage, 0) / usageRows.length * 100).toFixed(1), n: usageRows.length } : null,
+    usage_note: usageRows.length ? null : "FIXTURE: no usage rate is held for this player's recent games.",
+    availability: p.injury ? { status: p.injury, detail: p.detail ?? null, source: "FIXTURE-injury-feed", source_published_at: iso(200), ingested_at: iso(190) } : null,
+    lineup: { status: ppLineup(p.game, p.team), role: p.role, verified_at: iso(60), note: ppLineup(p.game, p.team) === "confirmed" ? null : "Projected lineups are not official." },
+    model: sel && sel.projection != null ? { projection: sel.projection, p10: +(sel.projection * 0.7).toFixed(1), p50: sel.projection, p90: +(sel.projection * 1.3).toFixed(1), interval: "80% predictive interval (10th to 90th percentile)", edition_key: `FIXTURE-${TODAY}-update-v1`, created_at: iso(45), model: { name: MODEL.name, version: MODEL.version, status: MODEL.status }, note: "FIXTURE: this model family is a candidate (did not pass the promotion gate): research only, cannot qualify." } : null,
+    selections: sels,
+    market_history: OBS.filter((o) => o.player_id === pid && o.stat === stat).sort((a, b) => b.id - a.id).slice(0, 200),
+    notes: ["FIXTURE: descriptive history only. An observed historical frequency is not the probability of the same result in the next game.", PP_NOT_REALTIME],
   };
 }
 function ppCompare(gameId, pid, stat) {
-  const rows = OBS.filter((o) => o.game_id === gameId && (pid ? o.player_id === pid : o.player_id == null) && (!stat || o.stat === stat));
+  const gameMarket = ["spread", "total", "moneyline"].includes(stat);
+  const rows = OBS.filter((o) => o.game_id === gameId && (gameMarket ? o.market === stat && o.player_id == null : o.player_id === pid && o.stat === stat)).sort((a, b) => a.id - b.id);
   const books = ["Kalshi", "DraftKings", "FanDuel", "Fanatics"].map((book) => {
     const prov = PP_PROVIDERS.find((x) => x.name.startsWith(book));
-    const hist = rows.filter((o) => o.book === book).sort((a, b) => new Date(b.observed_at) - new Date(a.observed_at));
-    const ref = rows.find((o) => o.book === "DraftKings" && o.contract === "over_under" && o.change !== "new")?.threshold ?? null;
-    const near = ref === null ? hist : [...hist].sort((a, b) => Math.abs(a.threshold - (ref + 0.5)) - Math.abs(b.threshold - (ref + 0.5)) || new Date(b.observed_at) - new Date(a.observed_at));
-    const main = hist.find((o) => o.contract === "over_under" && o.side === "over") ?? hist.find((o) => o.contract === "over_under") ?? near[0] ?? null;
-    const changes = [];
-    const ou = hist.filter((o) => o.contract === "over_under" && o.side === (main?.side ?? "over")).reverse();
-    for (let i = 1; i < ou.length; i++) if (ou[i].threshold !== ou[i - 1].threshold) changes.push({ from: ou[i - 1].threshold, to: ou[i].threshold, at: ou[i].observed_at });
+    const xs = rows.filter((o) => o.book === book);
+    const cur = latestObs(xs).filter((o) => o.status === "open").sort((a, b) => (a.line ?? 0) - (b.line ?? 0) || a.side.localeCompare(b.side));
     const missing = [];
     if (!prov.connected) missing.push(prov.note);
-    else if (!hist.length) missing.push("FIXTURE: this book lists no market for this player and statistic.");
-    if (book === "DraftKings" && hist.length) missing.push("FIXTURE: ESPN's public data does not carry DraftKings' house rules for this market.");
-    if (hist.some((o) => o.side === "unlabelled")) missing.push("FIXTURE: one or more paired lines carry no side label; they are not shown as over or under.");
-    return { book, provider: prov.name, connected: prov.connected, availability: !prov.connected ? "not_connected" : hist.length ? "listed" : "not_listed", latest: main, observed_at: main?.observed_at ?? null, history: hist, threshold_changes: changes, rules_text: hist.find((o) => o.rules_text)?.rules_text ?? null, missing };
+    else if (!xs.length) missing.push(`No ${book} observation stored for this market.`);
+    if (cur.some((o) => o.side === "unlabelled")) missing.push("Some lines carry no side label; they are not shown as over or under.");
+    return { book, provider_label: prov.name, connected: prov.connected, latest: cur, observed_at: xs.length ? xs[xs.length - 1].observed_at : null, history: xs.slice(-60), threshold_changes: xs.filter((o) => o.change === "threshold").slice(-50), rules_text: [...new Set(xs.map((o) => o.rules_text).filter(Boolean))].slice(0, 3), availability: prov.connected ? "connected" : "not connected", missing };
   });
-  return { game_id: gameId, player_id: pid, stat, books, notes: ["FIXTURE: no combined prices are shown. Each book's observations are listed as polled, with their timestamps."] };
+  return { game_id: gameId, player_id: pid, stat, books, combined_quote: null, combined_quote_label: "UNAVAILABLE", notes: [PP_NOT_REALTIME, "FIXTURE: each book's prices are shown separately; no combined or averaged price is computed."] };
+}
+function ppResolve(o) {
+  if (o.side === "unlabelled") return [null, "This line carries no side label from the source; it cannot be evaluated as over or under."];
+  if (o.stat == null || o.player_id == null) return [null, "Only player-statistic observations can be matched to an evaluated selection here; use selection_id for game markets."];
+  const side = { yes: "over", no: "under" }[o.side] ?? o.side;
+  const x = selFor(o.player_id, `player_${o.stat}`, o.book, o.line, side);
+  return x ? [x, null] : [null, "No evaluated selection in the latest edition matches this observation; no model probability is computed on the fly."];
 }
 function ppEvaluate(body) {
-  const legs = Array.isArray(body.legs) ? body.legs : [];
-  if (!legs.length) return { __status: 422, ...err("invalid", "FIXTURE: at least one leg is required.") };
-  const validation = [];
-  const info = legs.map((l, index) => {
-    if (l.selection_id != null) {
-      const s = SEL_BY_ID.get(Number(l.selection_id));
-      if (!s) return { index, missing: true };
-      return { index, selection_id: s.id, market_observation_id: null, label: s.market_label, game_id: s.game_id, team: s.team_abbr, player_id: s.subject_type === "player" ? s.subject_id : null, stat: s.market, side: s.side, model_prob: s.prob, prob_low: s.prob_low, prob_high: s.prob_high, eligible: s.prob != null && !s.invalidated, reason: s.prob == null ? "FIXTURE: the selection has no model probability." : s.invalidated ? "FIXTURE: the selection was invalidated." : null };
+  const legsIn = Array.isArray(body.legs) ? body.legs : [];
+  if (legsIn.length < 1 || legsIn.length > 6) return { __status: 422, ...err("invalid_request", "FIXTURE: a slip has 1 to 6 legs.") };
+  const legs = [], sels = [], reasons = [];
+  for (let i = 0; i < legsIn.length; i++) {
+    const leg = legsIn[i];
+    const n = i + 1;
+    if ((leg.selection_id == null) === (leg.market_observation_id == null)) return { __status: 422, ...err("invalid_request", "FIXTURE: each leg needs exactly one of selection_id or market_observation_id") };
+    let x = null, why = null;
+    if (leg.selection_id != null) {
+      x = SEL_BY_ID.get(Number(leg.selection_id));
+      if (!x) return { __status: 404, ...err("not_found", `Leg ${n}: selection not found.`) };
+    } else {
+      const o = OBS_BY_ID.get(Number(leg.market_observation_id));
+      if (!o) return { __status: 404, ...err("not_found", `Leg ${n}: market observation not found.`) };
+      [x, why] = ppResolve(o);
     }
-    const o = OBS_BY_ID.get(Number(l.market_observation_id));
-    if (!o) return { index, missing: true };
-    const p = PP_PLAYERS.find((x) => x.id === o.player_id);
-    const reason = o.side === "unlabelled" ? "FIXTURE: the quote carries no side label." : o.status !== "open" ? `FIXTURE: the market is ${o.status}.` : "FIXTURE: no model selection of record matches this quote, so it has no model probability.";
-    return { index, selection_id: null, market_observation_id: o.id, label: o.original_description, game_id: o.game_id, team: p?.team ?? null, player_id: o.player_id, stat: o.market, side: o.side, model_prob: null, prob_low: null, prob_high: null, eligible: false, reason, unlabelled: o.side === "unlabelled", closed: o.status !== "open" };
-  });
-  if (info.some((x) => x.missing)) return { __status: 404, ...err("not_found", "FIXTURE: a leg refers to an unknown selection or observation.") };
-  info.forEach((x) => {
-    if (x.unlabelled) validation.push(`FIXTURE: leg ${x.index + 1} has no side label and cannot be evaluated.`);
-    if (x.closed) validation.push(`FIXTURE: leg ${x.index + 1} is in a market that is no longer open.`);
-  });
-  for (let i = 0; i < info.length; i++) for (let j = i + 1; j < info.length; j++) {
-    const a = info[i], b = info[j];
-    if (a.player_id && a.player_id === b.player_id && a.stat === b.stat && a.side !== b.side) validation.push(`FIXTURE: legs ${i + 1} and ${j + 1} take opposite sides of the same player market.`);
+    const info = { leg: n, input: leg.selection_id != null ? { selection_id: Number(leg.selection_id) } : { market_observation_id: Number(leg.market_observation_id) }, resolved: Boolean(x), reason: why };
+    if (x) {
+      const status = PROD_MODELS.has(x.model?.name) ? "production" : (x.model?.status ?? null);
+      Object.assign(info, { selection_id: x.id, label: x.market_label, game_id: x.game_id, game_label: x.game_label, market: x.market, subject_id: x.subject_id, subject_name: x.subject_name, side: x.side, line: x.line, book: selBook(x), price_american: x.price_american, prob: x.prob, prob_low: x.prob_low, prob_high: x.prob_high, classification: x.classification, model_status: status, superseded: false });
+      if (x.prob == null) reasons.push(`Leg ${n} has no model probability.`);
+      else if (status !== "production") reasons.push(`Leg ${n}'s model is not a validated production model.`);
+      sels.push(x);
+    } else reasons.push(`Leg ${n}: ${why}`);
+    legs.push(info);
   }
-  const deps = [];
-  const group = (kind, keyOf, describe) => {
-    const m = new Map();
-    info.forEach((x) => { const k = keyOf(x); if (k == null) return; m.set(k, [...(m.get(k) ?? []), x.index]); });
-    for (const [k, idx] of m) if (idx.length > 1) deps.push({ kind, description: describe(k, idx), legs: idx });
-  };
-  const glabel = (id) => allGames().find((g) => g.id === id)?.label ?? id;
-  group("same_game", (x) => x.game_id, (k, idx) => `FIXTURE: legs ${idx.map((i) => i + 1).join(", ")} are in the same game (${glabel(k)}); one game script affects them all.`);
-  group("same_team", (x) => x.team, (k, idx) => `FIXTURE: legs ${idx.map((i) => i + 1).join(", ")} depend on the same team (${k}): its pace and rotation.`);
-  group("same_player", (x) => x.player_id, (k, idx) => `FIXTURE: legs ${idx.map((i) => i + 1).join(", ")} are the same player; that player's minutes drive every one.`);
-  const allModel = info.every((x) => x.selection_id != null && x.eligible);
-  let joint = { joint_prob: null, joint_low: null, joint_high: null, independent_prob: null, method: null };
-  let warnings = [];
-  let jointReason = null;
-  if (!allModel) jointReason = `FIXTURE: ${info.filter((x) => !(x.selection_id != null && x.eligible)).length} of ${info.length} legs have no validated model probability, so no joint probability is computed.`;
-  else if (info.length === 1) joint = { joint_prob: info[0].model_prob, joint_low: info[0].prob_low, joint_high: info[0].prob_high, independent_prob: info[0].model_prob, method: "FIXTURE: single leg" };
-  else {
-    const e = evaluate(info.map((x) => x.selection_id));
-    joint = { joint_prob: e.joint_prob, joint_low: e.joint_low, joint_high: e.joint_high, independent_prob: e.independent_prob, method: e.correlation.method };
-    warnings = e.warnings;
+  if (new Set(sels.map((x) => x.id)).size !== sels.length) return { __status: 422, ...err("invalid_request", "FIXTURE: the same selection appears twice.") };
+  let ev = null;
+  if (sels.length) {
+    ev = sels.length === 1 ? { ...combo("FIX-EVAL-1", "Single", sels), warnings: [], reliable: ["standard", "high_confidence"].includes(sels[0].classification) } : evaluate(sels.map((x) => x.id));
+    if (!ev.reliable) reasons.push("The dependency model does not apply reliably to these legs (see warnings).");
   }
+  const dep = { same_game: [], same_team: [], same_player: [] };
+  for (const [key, fn] of [["same_game", (x) => x.game_id], ["same_team", (x) => x.team_abbr], ["same_player", (x) => (x.subject_type === "player" ? x.subject_id : null)]]) {
+    const groups = new Map();
+    for (const x of sels) { const k = fn(x); if (k != null) groups.set(k, [...(groups.get(k) ?? []), x.id]); }
+    dep[key] = [...groups].filter(([, ids]) => ids.length > 1).map(([k, ids]) => ({ key: String(k), selection_ids: ids }));
+  }
+  const ok = reasons.length === 0 && ev && sels.length === legsIn.length;
   return {
-    valid: validation.length === 0, validation, joint_unavailable_reason: jointReason,
-    legs: info.map(({ index, selection_id, market_observation_id, label, model_prob, prob_low, prob_high, eligible, reason }) => ({ index, selection_id, market_observation_id, label, model_prob, prob_low, prob_high, eligible, reason })),
-    ...joint, shared_dependencies: deps, combined_quote: null, combined_quote_label: "UNAVAILABLE", warnings,
+    n_legs: legsIn.length, legs, all_resolved: sels.length === legsIn.length, joint_available: Boolean(ok),
+    joint_prob: ok ? ev.joint_prob : null, joint_low: ok ? ev.joint_low : null, joint_high: ok ? ev.joint_high : null, independent_prob: ok ? ev.independent_prob : null,
+    joint_unavailable_reasons: reasons, structure: ev?.structure ?? null, correlation: ev?.correlation ?? null, classification: ev?.classification ?? "insufficient_evidence",
+    warnings: ev?.warnings ?? [], shared_dependencies: dep, combined_quote: null, combined_quote_label: "UNAVAILABLE",
+    combined_quote_note: "No verified combined price exists for this slip; leg prices are not multiplied into one.",
+    notes: ["FIXTURE: joint probability comes from the simulation engine with estimated dependence, only when every leg has a validated model probability. It is a model estimate, not an observed hit rate.", "Paper research only. Saving a slip does not create a paper ticket."],
   };
 }
 let slipId = 800;
 const SLIPS = [];
 // ---------- scanners ----------
 const SCANNERS = [
-  ["master_leg", "All player research"], ["top_one", "Top one per game"], ["top_two", "Top two per game"],
-  ["market_coverage", "Market coverage"], ["availability", "Availability"], ["validation", "Validation"],
+  ["master_leg", 1, "Master leg scanner", "FIXTURE: every evaluated player market of the edition."],
+  ["top_one", 2, "Top One", "FIXTURE: at most one qualified record per game, else the reason for abstaining."],
+  ["top_two", 3, "Top Two", "FIXTURE: at most two per game; the second only if the dependency check passes."],
+  ["market_coverage", 4, "Market coverage", "FIXTURE: new and removed markets, line and price changes from the observations."],
+  ["availability", 5, "Availability", "FIXTURE: flags records touched by availability changes."],
+  ["validation", 6, "Validation", "FIXTURE: re-checks other scanners' records; can only demote."],
 ];
-const recBase = (s, status, reason, rank = null) => ({ id: `${s.id}-${status}`, game_id: s.game_id, game_label: s.game_label, status, rank, selection_id: s.id, player_id: s.subject_type === "player" ? s.subject_id : null, player_name: s.subject_type === "player" ? s.subject_name : null, market: s.market, stat: s.market.startsWith("player_") ? s.market.slice(7) : null, side: s.side, threshold: s.line, label: s.market_label, model: s.prob == null ? null : { prob: s.prob, prob_low: s.prob_low, prob_high: s.prob_high }, reason });
-const abst = (g, reason, id) => ({ id: `${g.id}-${id}`, game_id: g.id, game_label: g.label, status: "abstained", rank: null, selection_id: null, player_id: null, player_name: null, market: null, stat: null, side: null, threshold: null, label: null, model: null, reason });
-const QUALIFIED = (s) => ["standard", "high_confidence"].includes(s.classification) && !s.invalidated;
-function scannerRecords(id, date) {
-  if (date !== TODAY) return [];
-  const playerSels = TODAY_SELECTIONS.filter((s) => s.market.startsWith("player_"));
-  if (id === "master_leg") return playerSels.map((s) => recBase(s, s.prob == null ? "missing_data" : QUALIFIED(s) ? "qualified" : "rejected", s.prob == null ? "FIXTURE: no verified quote and no projection." : QUALIFIED(s) ? `FIXTURE: qualified (${s.classification}); evidence ${s.evidence_score}.` : (s.rejection_reasons[0] ?? `FIXTURE: classified ${s.classification}.`)));
-  if (id === "top_one" || id === "top_two") {
-    const out = [];
-    for (const g of GAMES_TODAY) {
-      const q = TODAY_SELECTIONS.filter((s) => s.game_id === g.id && QUALIFIED(s)).sort((a, b) => (a.rank_in_game ?? 9) - (b.rank_in_game ?? 9));
-      if (!q.length) { out.push(abst(g, `FIXTURE: no qualified record in this game. ${(g.no_picks_reason ?? "").replace(/^FIXTURE: /, "")}`.trim(), "none")); continue; }
-      out.push(recBase(q[0], "qualified", `FIXTURE: highest-ranked qualified record in this game (evidence ${q[0].evidence_score}).`, 1));
-      if (id === "top_two") {
-        if (q[1]) out.push(recBase(q[1], "qualified", "FIXTURE: second qualified record; the dependency check with the first passed (correlation 0.21 below the 0.35 limit).", 2));
-        else out.push(abst(g, "FIXTURE: second slot left empty: no other qualified record in this game.", "second"));
-      }
-    }
-    return out;
-  }
-  if (id === "market_coverage") {
-    return [
-      { id: "cov-1", game_id: "FIX-G1", game_label: "DET @ ORL", status: "threshold_change", rank: null, selection_id: null, player_id: 9001, player_name: "FIXTURE Player A", market: "player_pts", stat: "pts", side: "over", threshold: 24.5, label: "DraftKings points line moved 25.5 to 24.5", model: null, reason: "FIXTURE: threshold change observed 2 h 20 min ago; the edition's selection uses 24.5." },
-      { id: "cov-2", game_id: "FIX-G1", game_label: "DET @ ORL", status: "unlabelled", rank: null, selection_id: null, player_id: 9021, player_name: "FIXTURE Player G", market: "player_reb", stat: "reb", side: null, threshold: 5.5, label: "DraftKings rebounds 5.5: side not labelled", model: null, reason: "FIXTURE: two prices without side labels; stored, not shown as over or under, not evaluated." },
-      { id: "cov-3", game_id: "FIX-G3", game_label: "LAL @ DEN", status: "closed", rank: null, selection_id: null, player_id: null, player_name: null, market: null, stat: null, side: null, threshold: null, label: "All markets closed", model: null, reason: "FIXTURE: the game is final; its observations are kept as history." },
-      abst(GAMES_TODAY[1], "FIXTURE: Kalshi lists no contracts for BOS @ NYK; FanDuel and Fanatics are not connected.", "cov"),
-    ];
-  }
-  return [];
+const QUALIFIED_P = (s) => ["standard", "high_confidence"].includes(s.classification) && !s.invalidated;
+let recId = 0;
+const selDetail = (x) => ({ label: x.market_label, game_label: x.game_label, market: x.market, side: x.side, line: x.line, book: selBook(x), price_american: x.price_american, subject_id: x.subject_id, subject_name: x.subject_name, prob: x.prob, prob_low: x.prob_low, prob_high: x.prob_high, breakeven: x.breakeven, projection: x.projection, classification: x.classification, evidence_score: x.evidence_score, edition_id: 3, main_line: true, origin: "provider" });
+const rec = (scanner, o) => ({ id: ++recId, run_id: SCANNERS.findIndex((s) => s[0] === scanner) + 70, scanner, game_id: o.game_id, selection_id: o.selection_id ?? null, market_observation_id: o.market_observation_id ?? null, kind: o.kind, status: o.status, rank: o.rank ?? null, reason: o.reason, detail: o.detail ?? {}, created_at: iso(44) });
+const playerSels = (gid) => TODAY_SELECTIONS.filter((s) => s.game_id === gid && s.market.startsWith("player_"));
+function abstainReason(g) {
+  const ps = playerSels(g.id);
+  if (!ps.length) return "FIXTURE: the latest edition evaluated no player market for this game (no usable player quotes).";
+  const q = ps.filter(QUALIFIED_P);
+  return `FIXTURE: ${ps.length} player markets evaluated: ${q.length} qualified. None is eligible for top picks; abstaining is a valid outcome.`;
 }
+const SCAN = {};
+function buildScans() {
+  recId = 0;
+  SCAN.master_leg = GAMES_TODAY.flatMap((g) => {
+    const ps = playerSels(g.id);
+    if (!ps.length) return [rec("master_leg", { game_id: g.id, kind: "abstention", status: "abstained", reason: abstainReason(g) })];
+    return [rec("master_leg", { game_id: g.id, kind: "summary", status: "evaluated", reason: `FIXTURE: ${ps.length} player markets evaluated in this game.` }), ...ps.map((s, i) => rec("master_leg", { game_id: g.id, selection_id: s.id, kind: "record", status: s.prob == null ? "missing_data" : s.classification.slice(0, 16), rank: i + 1, reason: s.prob == null ? "FIXTURE: no verified quote and no projection." : QUALIFIED_P(s) ? `FIXTURE: qualified (${s.classification}); evidence ${s.evidence_score}.` : (s.rejection_reasons[0] ?? `FIXTURE: classified ${s.classification}.`), detail: selDetail(s) }))];
+  });
+  const top = (id, n) => GAMES_TODAY.flatMap((g) => {
+    const q = playerSels(g.id).filter(QUALIFIED_P);
+    if (!q.length) return [rec(id, { game_id: g.id, kind: "abstention", status: "abstained", reason: abstainReason(g) })];
+    const out = [rec(id, { game_id: g.id, selection_id: q[0].id, kind: "record", status: "included", rank: 1, reason: `${n === 2 ? "Top Two, first record" : "Top One"}. FIXTURE: ${q[0].market_label}: ${q[0].classification}, main line, model ${(q[0].prob * 100).toFixed(1)}%.`, detail: { ...selDetail(q[0]), candidates: q.length } })];
+    if (n === 2) out.push(q[1] ? rec(id, { game_id: g.id, selection_id: q[1].id, kind: "record", status: "included", rank: 2, reason: "FIXTURE: second record; dependency check passed.", detail: selDetail(q[1]) }) : rec(id, { game_id: g.id, kind: "abstention", status: "abstained", rank: 2, reason: "FIXTURE: second slot left empty: no other eligible record in this game.", detail: { checked: [] } }));
+    return out;
+  });
+  SCAN.top_one = top("top_one", 1);
+  SCAN.top_two = top("top_two", 2);
+  const a = OBS.find((o) => o.player_id === 9001 && o.stat === "pts" && o.change === "threshold" && o.side === "over");
+  SCAN.market_coverage = [
+    ...GAMES_TODAY.filter((g) => CURRENT.some((o) => o.game_id === g.id)).map((g) => rec("market_coverage", { game_id: g.id, kind: "summary", status: "observed", reason: `FIXTURE: ${new Set(CURRENT.filter((o) => o.game_id === g.id).map((o) => o.provider_market_id)).size} markets listed across Kalshi and DraftKings.` })),
+    rec("market_coverage", { game_id: "FIX-G1", market_observation_id: a.id, kind: "record", status: "observed", reason: "FIXTURE: DraftKings points line for FIXTURE Player A moved from 25.5 to 24.5.", detail: { provider: "espn_dk", from: 25.5, to: 24.5, side: "over", label: "FIXTURE Player A points line moved" } }),
+    rec("market_coverage", { game_id: "FIX-G2", kind: "abstention", status: "abstained", reason: "FIXTURE: Kalshi lists no contracts for BOS @ NYK; FanDuel and Fanatics are not connected." }),
+  ];
+  SCAN.availability = [];
+  SCAN.validation = [];
+}
+buildScans();
 const scannerRun = (id, date) => {
-  const r = scannerRecords(id, date);
   if (date !== TODAY) return null;
-  return { at: iso(id === "market_coverage" ? 8 : 44), games: GAMES_TODAY.length, markets: id === "market_coverage" ? CURRENT.length : id === "master_leg" ? r.length : TODAY_SELECTIONS.length, qualified: r.filter((x) => x.status === "qualified").length, rejected: r.filter((x) => x.status === "rejected").length, missing_data: r.filter((x) => x.status === "missing_data").length, duration_ms: 180 + id.length * 37 };
+  const r = SCAN[id] ?? [];
+  if (!r.length && id !== "availability") return null;
+  return { id: 70 + SCANNERS.findIndex((s) => s[0] === id), at: iso(id === "market_coverage" ? 8 : 44), date: TODAY, trigger: "edition", games: GAMES_TODAY.length, markets: id === "market_coverage" ? new Set(CURRENT.map((o) => o.provider_market_id)).size : TODAY_SELECTIONS.filter((s) => s.market.startsWith("player_")).length, qualified: r.filter((x) => x.kind === "record" && ["included", "standard", "high_confidence"].includes(x.status)).length, rejected: r.filter((x) => x.status === "rejected").length, missing_data: r.filter((x) => x.status === "missing_data").length, duration_ms: 180 + id.length * 37 };
 };
 function parlayRoute(method, path, q, body, role) {
   const date = q.get("date") || TODAY;
@@ -1793,27 +1826,40 @@ function parlayRoute(method, path, q, body, role) {
     const gm = path.match(/^\/parlay\/games\/([^/]+)\/markets$/);
     if (gm) {
       const id = decodeURIComponent(gm[1]);
-      if (!PP_GAME(id)) return allGames().some((g) => g.id === id) ? { game_id: id, category: "popular", categories: PP_CATS.map(([cid, label]) => ({ id: cid, label, available: false, count: 0 })), players: [] } : { __status: 404, ...err("not_found", "FIXTURE: game not found.") };
+      if (!PP_GAME(id)) {
+        const g = allGames().find((x) => x.id === id);
+        if (!g) return { __status: 404, ...err("not_found", "Game not found.") };
+        return { game_id: id, label: g.label, status: g.status, tipoff_utc: g.tipoff_utc, category: q.get("category") || "popular", categories: PP_CATS.map(([cid, label]) => ({ id: cid, label, available: false, count: 0 })), players: [], game_markets: q.get("category") === "game" ? [] : null, edition_id: null, notes: [PP_NOT_REALTIME] };
+      }
       return parlayMarkets(id, q.get("category") || "popular");
     }
     const pm = path.match(/^\/parlay\/players\/(\d+)\/research$/);
-    if (pm) return ppResearch(Number(pm[1]), q.get("stat") || "pts") ?? { __status: 404, ...err("not_found", "FIXTURE: player not found.") };
-    if (path === "/parlay/compare") return ppCompare(q.get("game_id"), q.get("player_id") ? Number(q.get("player_id")) : null, q.get("stat"));
-    if (path === "/parlay/slips") return { items: role === "owner" ? SLIPS : [] };
-    if (path === "/scanners") return { items: SCANNERS.map(([id, name]) => ({ id, name, last_run: scannerRun(id, TODAY), runs_7d: id === "validation" ? 0 : 14 })) };
+    if (pm) return ppResearch(Number(pm[1]), q.get("stat") || "pts") ?? { __status: 404, ...err("not_found", "Player not found.") };
+    if (path === "/parlay/compare") {
+      if (!allGames().some((g) => g.id === q.get("game_id"))) return { __status: 404, ...err("not_found", "Game not found.") };
+      if (!q.get("stat")) return { __status: 422, ...err("invalid_request", "stat is required.") };
+      return ppCompare(q.get("game_id"), q.get("player_id") ? Number(q.get("player_id")) : null, q.get("stat"));
+    }
+    if (path === "/parlay/slips") { const items = role === "owner" ? SLIPS : []; return { items, total: items.length, note: "FIXTURE: saved slips are research notes. To paper-test one, create a paper ticket from its selections." }; }
+    if (path === "/scanners") return { items: SCANNERS.map(([id, number, name, description]) => ({ id, number, name, description, last_run: scannerRun(id, TODAY), runs_7d: id === "validation" ? 0 : 14 })), notes: ["FIXTURE: scanners read stored research only and never call a provider."] };
     const sm = path.match(/^\/scanners\/([a-z_]+)\/results$/);
     if (sm) {
-      if (!SCANNERS.some(([id]) => id === sm[1])) return { __status: 404, ...err("not_found", "FIXTURE: unknown scanner.") };
-      return { scanner_id: sm[1], date, run: scannerRun(sm[1], date), records: scannerRecords(sm[1], date), notes: ["FIXTURE: scanners read stored data only; they never call a provider."] };
+      if (!SCANNERS.some(([id]) => id === sm[1])) return { __status: 404, ...err("not_found", "Scanner not found.") };
+      const run = scannerRun(sm[1], date);
+      if (!run) return { scanner: sm[1], date, run: null, records: [], total: 0, notes: ["This scanner has not run for this date."] };
+      const records = (SCAN[sm[1]] ?? []).map((r) => (["top_one", "top_two"].includes(sm[1]) && r.kind === "record" ? { ...r, validation: null, effective_status: r.status } : r));
+      return { scanner: sm[1], date, run, records, total: records.length, notes: ["FIXTURE: scanners read stored research only; probabilities are the edition's model estimates, not observed hit rates."] };
     }
   }
   if (method === "POST") {
     if (path === "/parlay/slip/evaluate") return ppEvaluate(body);
     if (path === "/parlay/slips") {
       if (role !== "owner") return OWNER_ONLY();
-      const name = String(body.name ?? "").trim().slice(0, 80);
-      if (!name || !Array.isArray(body.legs) || !body.legs.length) return { __status: 422, ...err("invalid", "FIXTURE: a name and at least one leg are required.") };
-      const s = { id: ++slipId, name, legs: body.legs.slice(0, 12), created_at: new Date().toISOString() };
+      const name = String(body.name ?? "").trim();
+      if (!name || name.length > 120 || !Array.isArray(body.legs) || !body.legs.length || body.legs.length > 6) return { __status: 422, ...err("invalid_request", "FIXTURE: a name (1–120 characters) and 1 to 6 legs are required.") };
+      const snap = ppEvaluate(body);
+      if (snap.__status) return snap;
+      const s = { id: ++slipId, name, legs: body.legs.map((l) => (l.selection_id != null ? { selection_id: Number(l.selection_id) } : { market_observation_id: Number(l.market_observation_id) })), snapshot: snap, created_at: new Date().toISOString() };
       SLIPS.unshift(s);
       return s;
     }
@@ -1821,9 +1867,14 @@ function parlayRoute(method, path, q, body, role) {
     if (dm) {
       if (role !== "owner") return OWNER_ONLY();
       const i = SLIPS.findIndex((s) => s.id === Number(dm[1]));
-      if (i < 0) return { __status: 404, ...err("not_found", "FIXTURE: slip not found.") };
+      if (i < 0) return { __status: 404, ...err("not_found", "Slip not found.") };
       SLIPS.splice(i, 1);
-      return { deleted: true };
+      return { id: Number(dm[1]), deleted: true };
+    }
+    const om = path.match(/^\/parlay\/games\/([^/]+)\/odds-api\/refresh$/);
+    if (om) {
+      if (role !== "owner") return OWNER_ONLY();
+      return { available: false, reason: "The Odds API is not configured (no key)." };
     }
   }
   return undefined;
