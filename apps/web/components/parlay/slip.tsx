@@ -56,7 +56,7 @@ function Evaluation({ e }: { e: SlipEvaluation }) {
   return (
     <div className="grid gap-4" data-testid="slip-evaluation">
       <div>
-        <div className={cn("slot", e.all_resolved ? "text-ink" : "text-warn")} data-testid="slip-validity">
+        <div className={cn("text-sm font-semibold", e.all_resolved ? "text-ink" : "text-warn")} data-testid="slip-validity">
           {e.all_resolved ? "Every leg matched a model selection" : `${unresolved} of ${e.n_legs} legs not matched`}
         </div>
         <ul className="mt-1 grid gap-0.5 text-2xs text-muted" data-testid="slip-leg-status">

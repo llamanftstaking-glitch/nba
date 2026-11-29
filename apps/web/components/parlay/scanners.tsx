@@ -110,7 +110,7 @@ export function ScannerView({ scannerId, title, date, gameLabels, onOpenGame }: 
                           <li key={String(r.id)} className={cn("grid gap-x-4 gap-y-0.5 border-b border-line py-2 md:grid-cols-[1fr_auto]", abst && "border-l-4 border-l-warn pl-3")} data-testid={abst ? "scanner-abstention" : r.kind === "summary" ? "scanner-summary-row" : "scanner-record"}>
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-baseline gap-x-3">
-                                <span className={cn("slot", st.tone)}>{st.text}</span>
+                                <span className={cn("text-sm font-semibold", st.tone)}>{st.text}</span>
                                 {r.rank !== null && r.kind === "record" && <span className="num text-2xs text-muted">Rank {r.rank}</span>}
                                 {!abst && label && <span className="text-sm font-semibold text-ink">{label}</span>}
                               </div>

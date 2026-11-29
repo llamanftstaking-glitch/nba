@@ -136,7 +136,7 @@ const statusWords = (p: ParlayPlayer) => {
 export function MarketRows({ players, game, books, category }: { players: ParlayPlayer[]; game: ParlaySlateGame; books: string[]; category: string }) {
   const [open, setOpen] = useState<string | null>(null);
   const teams = { home: game.home.abbr, away: game.away.abbr };
-  const cols = `minmax(176px,1.6fr) 60px ${books.map(() => "minmax(150px,1.1fr)").join(" ")} 116px 44px`;
+  const cols = `minmax(176px,1.6fr) 92px ${books.map(() => "minmax(150px,1.1fr)").join(" ")} 116px 44px`;
   return (
     <div data-testid="pp-rows">
       <div className="hidden items-end gap-x-3 border-b border-rule-2 bg-raised px-2 py-1.5 text-2xs font-semibold text-muted md:grid" style={{ gridTemplateColumns: cols }} aria-hidden>
@@ -180,7 +180,7 @@ export function MarketRows({ players, game, books, category }: { players: Parlay
                     <ModelCell md={r.model} teams={teams} />
                   </div>
                   <div className="order-3 flex items-baseline gap-2 self-center md:order-none md:block">
-                    <span className="text-2xs font-semibold text-muted">{r.title}</span>
+                    <span className="text-2xs font-semibold leading-tight text-muted [overflow-wrap:anywhere]">{r.title}</span>
                     {r.line !== null && <span className="num block text-base font-bold text-ink md:text-sm">{fmtLine(r.line)}</span>}
                   </div>
                   {books.map((b) => (
