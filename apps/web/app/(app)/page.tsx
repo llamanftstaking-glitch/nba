@@ -161,7 +161,8 @@ export default function OverviewPage() {
   const date = useSelectedDate();
   const q = useCommandCenter(date);
   const combos = useCombos("double", date);
-  const kalshi = useQuery({ queryKey: ["kalshi-markets", { date, limit: 1 }], queryFn: () => api.kalshiMarkets({ date, limit: 1 }) });
+  // Sync time and counts only: the summary endpoint reads no price observations (the full list does).
+  const kalshi = useQuery({ queryKey: ["kalshi-summary", date], queryFn: () => api.kalshiSummary(date) });
   const jarvisPanel = useJarvisPanel();
 
   if (q.isPending) {

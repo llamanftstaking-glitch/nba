@@ -883,6 +883,8 @@ export type KalshiMarketsResponse = {
   total: number;
   notes: string[];
 };
+/** `/kalshi/summary`: sync status and contract counts only (no rows, no observations read). */
+export type KalshiSummaryResponse = Omit<KalshiMarketsResponse, "items">;
 export type KalshiSeriesPoint = {
   at: string;
   price: number | null;

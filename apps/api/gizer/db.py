@@ -174,6 +174,7 @@ class KalshiMarket(Base):
 class KalshiSnapshot(Base):
     """Append-only price/liquidity observation of one contract. Stored only when something changed."""
     __tablename__ = "kalshi_snapshots"
+    __table_args__ = (Index("ix_kalshi_snapshots_ticker_id", "ticker", "id"),)
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     ticker: Mapped[str] = mapped_column(String(80), index=True)
     observed_at: Mapped[datetime] = _ts(default=utcnow, index=True)

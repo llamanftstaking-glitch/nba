@@ -19,7 +19,7 @@ import math
 import re
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import ARRAY, BigInteger, Float, String, and_, any_, bindparam, func, literal, not_, or_, select
 
 from .config import ET
 from .db import Game, KalshiMarket, KalshiSnapshot, OddsSnapshot, Team, session_scope, utcnow
@@ -354,6 +354,79 @@ def movement(snaps: list[KalshiSnapshot], now: datetime) -> dict:
             "high": max(prices) if prices else None, "low": min(prices) if prices else None,
             "spread": None if cur.yes_bid is None or cur.yes_ask is None else round(cur.yes_ask - cur.yes_bid, 4),
             "windows": {k: at(mn) for k, mn in WINDOWS}, "observations": len(today), "last_observed_at": cur.observed_at}
+
+
+def _mid_ok(t):
+    """SQL twin of the midpoint condition in `price_of` (same comparisons, same constants)."""
+    yb, ya = t.c.yes_bid, t.c.yes_ask
+    return and_(yb.is_not(None), ya.is_not(None), ya > 0, ya <= 1, yb >= 0, ya >= yb,
+                not_(and_(yb == 0, ya >= literal(0.99, Float))))
+
+
+def movement_many(s, tickers: list[str], now: datetime) -> dict[str, tuple[dict, object | None]]:
+    """`movement()` for many contracts at once, without loading their observations.
+
+    Returns {ticker: (movement dict, current observation row or None)} with exactly the semantics and field names
+    of `movement(snapshots_for(...)[ticker], now)`. The database aggregates every observation per contract (counts,
+    extremes, the id of the first priced observation today, the id of the observation in force at each window
+    cutoff); only those few referenced rows are then read, and every price is derived from them by `price_of` in
+    Python, so rounding is identical. Rounding to 4 decimals is monotonic, so max/min of the rounded midpoints is
+    the rounded max/min midpoint; midpoint and last-trade observations are aggregated separately for that reason.
+    """
+    out: dict[str, tuple[dict, object | None]] = {}
+    if not tickers:
+        return out
+    t = KalshiSnapshot.__table__
+    day0 = now.astimezone(ET).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    mid_ok = _mid_ok(t)
+    mid = (t.c.yes_bid + t.c.yes_ask) / 2
+    is_today = t.c.observed_at >= day0
+    last_only = and_(not_(mid_ok), t.c.last_price.is_not(None))
+    priced = or_(mid_ok, t.c.last_price.is_not(None))
+    cols = [t.c.ticker, func.max(t.c.id).label("cur_id"), func.count().filter(is_today).label("n_today"), func.count().label("n_all")]
+    for scope, cond in (("t", is_today), ("a", None)):
+        def f(agg, col, c, cond=cond):
+            return agg(col).filter(c if cond is None else and_(cond, c))
+        cols += [f(func.max, mid, mid_ok).label(f"{scope}_mid_hi"), f(func.min, mid, mid_ok).label(f"{scope}_mid_lo"),
+                 f(func.max, t.c.last_price, last_only).label(f"{scope}_last_hi"),
+                 f(func.min, t.c.last_price, last_only).label(f"{scope}_last_lo"),
+                 f(func.min, t.c.id, priced).label(f"{scope}_first_id")]
+    for k, mn in WINDOWS:
+        cols.append(func.max(t.c.id).filter(t.c.observed_at <= now - timedelta(minutes=mn)).label(f"w_{k}"))
+    aggs = s.execute(select(*cols).where(t.c.ticker == any_(bindparam("tks", list(tickers), type_=ARRAY(String))))
+                     .group_by(t.c.ticker)).all()
+    ids = {i for a in aggs for i in (a.cur_id, a.t_first_id, a.a_first_id, *(getattr(a, f"w_{k}") for k, _ in WINDOWS)) if i is not None}
+    rows = {}
+    if ids:
+        for r in s.execute(select(t).where(t.c.id == any_(bindparam("ids", sorted(ids), type_=ARRAY(BigInteger))))):
+            rows[r.id] = r
+    for a in aggs:
+        cur = rows[a.cur_id]
+        sc = "t" if a.n_today else "a"  # no observation today: movement() falls back to every observation
+        pc = price_of(cur)
+        first_id = getattr(a, f"{sc}_first_id")
+        first = rows[first_id] if first_id is not None else None
+        pf = price_of(first) if first is not None else None
+        hi = [v for v in (None if getattr(a, f"{sc}_mid_hi") is None else round(getattr(a, f"{sc}_mid_hi"), 4),
+                          getattr(a, f"{sc}_last_hi")) if v is not None]
+        lo = [v for v in (None if getattr(a, f"{sc}_mid_lo") is None else round(getattr(a, f"{sc}_mid_lo"), 4),
+                          getattr(a, f"{sc}_last_lo")) if v is not None]
+
+        def at(k, a=a, pc=pc):
+            wid = getattr(a, f"w_{k}")
+            if wid is None or pc is None:
+                return None
+            pp = price_of(rows[wid])
+            return None if pp is None else round(pc - pp, 4)
+        out[a.ticker] = ({"current": pc, "first_observed": pf, "first_observed_at": first.observed_at if first is not None else None,
+                          "change_since_first": None if pc is None or pf is None else round(pc - pf, 4),
+                          "high": max(hi) if hi else None, "low": min(lo) if lo else None,
+                          "spread": None if cur.yes_bid is None or cur.yes_ask is None else round(cur.yes_ask - cur.yes_bid, 4),
+                          "windows": {k: at(k) for k, _ in WINDOWS}, "observations": a.n_today if a.n_today else a.n_all,
+                          "last_observed_at": cur.observed_at}, cur)
+    for tk in tickers:
+        out.setdefault(tk, (movement([], now), None))
+    return out
 
 
 def snapshots_for(s, tickers: list[str]) -> dict[str, list[KalshiSnapshot]]:

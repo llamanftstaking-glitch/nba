@@ -809,6 +809,7 @@ function largeRoute(method, path, q) {
     if (q.get("q")) items = items.filter((r) => r.title.toLowerCase().includes(q.get("q").toLowerCase()));
     return { date: TODAY, sync: KSYNC, counts: { total: LG.kalshi.length, normalized: LG.kalshi.filter((r) => r.interpretation === "normalized").length, unsupported: LG.kalshi.filter((r) => r.interpretation === "unsupported").length, unmatched: 0 }, events: LG.games.map((g) => ({ game_id: g.id, label: g.label })), ...page(items.map(kPublic), q), notes: ["FIXTURE note: large slate."] };
   }
+  if (path === "/kalshi/summary") return { date: TODAY, sync: KSYNC, counts: { total: LG.kalshi.length, normalized: LG.kalshi.filter((r) => r.interpretation === "normalized").length, unsupported: LG.kalshi.filter((r) => r.interpretation === "unsupported").length, unmatched: 0 }, events: LG.games.map((g) => ({ game_id: g.id, label: g.label })), total: LG.kalshi.length, notes: ["FIXTURE note: large slate."] };
   if (path === "/minutes") { let items = [...PLAYERS.filter((p) => [9001, 9005].includes(p.id)).map(minutesRow).map((r) => ({ ...r, proj_min: 40 })), ...LG.minutes]; if (q.get("team")) items = items.filter((r) => r.team_abbr === q.get("team")); if (q.get("q")) items = items.filter((r) => r.player_name.toLowerCase().includes(q.get("q").toLowerCase())); return { date: TODAY, ...page(items, q), ...MIN_META }; }
   if (path === "/player-props") { const rows = LG.players.flatMap((p) => ["pts", "reb"].map((st) => ({ ...propRows()[0], player_id: p.id, player_name: p.name, headshot_url: null, team_abbr: p.team_abbr, opp_abbr: "OPP", game_id: p.game.id, game_label: p.game.label, market: `player_${st}`, stat: st, book: "Kalshi", selection: null }))); return { date: TODAY, markets: PROP_MARKETS, quote_status: { provider_configured: true, message: "FIXTURE: 640 player contracts quoted on Kalshi for this slate (polled)." }, ...page(rows, q) }; }
   if (path === "/lineups") return { date: TODAY, games: LG.games.map((g) => ({ game: { id: g.id, label: g.label, tipoff_utc: g.tipoff_utc, status: g.status, home: g.home, away: g.away }, home: { ...teamLineup("ORL"), team: g.home }, away: { ...teamLineup("DET"), team: g.away } })) };
@@ -1458,6 +1459,7 @@ function route(method, path, q, body) {
       }
     }
     if (path === "/kalshi/markets") return kalshiMarkets(q);
+    if (path === "/kalshi/summary") { const { items, ...rest } = kalshiMarkets(new URLSearchParams({ date })); return rest; }
     if (path.startsWith("/kalshi/markets/")) return kalshiDetail(decodeURIComponent(path.slice(16))) ?? { __status: 404, ...err("not_found", "FIXTURE: Kalshi market not found.") };
     if (path === "/minutes") return minutesList(q);
     if (path === "/injuries/changes") {
