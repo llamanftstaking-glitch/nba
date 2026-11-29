@@ -159,8 +159,9 @@ def test_picks_by_stat_and_live_top_picks_tracker(app):
     for i in mine:
         if i["market"] == "total":
             assert i["current"] == 94 and i["difference_to_line"] == round(94 - i["line"], 1)
-        elif i["market"] in ("spread", "moneyline"):
-            assert i["current"] == 6
+        elif i["market"] in ("spread", "moneyline"):   # the picked side's margin, as settlement grades it
+            m = 6 if i["side"] == "home" else -6
+            assert i["current"] == m and i["difference_to_line"] == (round(m + i["line"], 1) if i["market"] == "spread" else m)
     blob = json.dumps(t).lower()
     assert not any(w in blob for w in ('"won"', '"lost"', "winning", "losing", '"hit"', "cashed", "real-time feed"))
     with gdb.session_scope() as s:

@@ -436,6 +436,7 @@ async function liveFlow(page, label, errors, shot) {
   const tpText = (await tp.allInnerTexts()).join(" ").replace(/\s+/g, " ");
   check(`[${label}] top picks live: every ranked pick listed with its line, current value and game status`, (await tp.count()) >= 3 && /In progress|Not started/.test(tpText) && (await page.locator('[data-testid="live-top-picks-tally"]').count()) === 1);
   check(`[${label}] top picks live: a pick in a game in progress shows its observed value against the line`, /(above|below) the line|on the line/.test(tpText) && (await page.locator('[data-testid="live-current"]').count()) === (await tp.count()));
+  check(`[${label}] top picks live: a spread pick is measured as settlement grades it (side's margin plus the spread)`, /FIXTURE ORL \+2\.5[\s\S]*?6\.5 above the line/.test(tpText), tpText.slice(0, 300));
   const tpBad = tpText.match(OUTCOME_WORDS);
   check(`[${label}] top picks live: no pick is worded as an outcome while unsettled`, !tpBad, tpBad ? `"${tpBad[0]}" in: ${tpText.slice(Math.max(0, tpBad.index - 40), tpBad.index + 40)}` : "");
   check(`[${label}] top picks live: rows carry no outcome colour`, (await tp.evaluateAll((a) => a.every((e) => ![...e.querySelectorAll("*")].some((c) => /\b(text-bad|bg-bad|text-good|bg-good)\b/.test(String(c.className)))))));

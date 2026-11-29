@@ -475,15 +475,24 @@ def _observe_leg(leg: dict, lgs: dict, boxes: dict, now) -> dict:
     stat = STAT_OF_MARKET.get(leg.get("market"))
     b = boxes.get((leg.get("game_id"), leg.get("subject_id")))
     cur = L.combo({k: getattr(b, k) for k in ("minutes", *L.STAT_KEYS)}, stat) if b is not None and stat else None
+    diff = None if cur is None or leg.get("line") is None else round(cur - leg["line"], 1)
+    basis = "live box score" if stat else None
+    market, side, line = leg.get("market"), leg.get("side"), leg.get("line")
     if stat is None and lg is not None and lg.home_score is not None:
-        total, margin = lg.home_score + lg.away_score, lg.home_score - lg.away_score
-        cur = total if leg.get("market") == "total" else margin if leg.get("market") in ("spread", "moneyline") else None
+        # same arithmetic as settlement (ledger.grade): the picked side's margin, plus the spread
+        if market == "total":
+            cur, basis = lg.home_score + lg.away_score, "total points"
+            diff = None if line is None else round(cur - line, 1)
+        elif market in ("spread", "moneyline"):
+            cur = (lg.home_score - lg.away_score) * (1 if side == "home" else -1)
+            basis = "picked side's margin"
+            diff = round(cur + (line or 0.0), 1) if market == "spread" else float(cur)
     status = lg.status if lg else "scheduled"
     return {"label": leg.get("label"), "market": leg.get("market"), "side": leg.get("side"), "line": leg.get("line"),
             "game_id": leg.get("game_id"), "game_label": leg.get("game_label"), "subject_id": leg.get("subject_id"),
-            "current": cur, "current_basis": "live box score" if stat else "home margin / total points" if cur is not None else None,
+            "current": cur, "current_basis": basis if cur is not None else None,
             "minutes": None if b is None else b.minutes,
-            "difference_to_line": None if cur is None or leg.get("line") is None else round(cur - leg["line"], 1),
+            "difference_to_line": diff,
             "game_status": status, "status_label": L.STATUS_LABEL.get(status, status),
             "period_label": L.period_label(lg.period, status) if lg else "", "clock": lg.clock if lg else None,
             "observation": ("not_started" if status == "scheduled" else "in_progress" if status in L.IN_PLAY

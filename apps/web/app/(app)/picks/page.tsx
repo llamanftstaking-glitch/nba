@@ -42,7 +42,7 @@ export default function PicksPage() {
       : { date, classification: tab, q: search || undefined, game_id: game || undefined, limit: LIMIT, offset },
   );
   const counts = q.data?.counts;
-  const count = (id: string) => (!counts ? null : id === "qualified" ? (counts.high_confidence ?? 0) + (counts.standard ?? 0) : (counts[id] ?? 0));
+  const count = (id: string) => (!counts || id === "by_stat" ? null : id === "qualified" ? (counts.high_confidence ?? 0) + (counts.standard ?? 0) : (counts[id] ?? 0));
   const reset = () => setOffset(0);
   const meta = TABS.find((t) => t[0] === tab) ?? TABS[0];
 

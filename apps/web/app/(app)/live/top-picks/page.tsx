@@ -42,14 +42,14 @@ function LineBar({ p }: { p: TopPickLive }) {
 }
 
 function Row({ p }: { p: TopPickLive }) {
-  const stat = p.market.startsWith("player_") ? propMarketName(p.market) : p.label;
+  const stat = propMarketName(p.market);
   return (
     <li className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 border-b border-line py-3 md:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-center md:gap-x-6" data-testid="live-top-pick">
       <SubjectMark s={p} size={44} />
       <div className="min-w-0">
         <div className="h-sub break-words text-ink">{p.subject_type === "player" ? p.subject_name : p.label}</div>
         <div className="text-sm text-muted">
-          {stat} · rank {p.rank_in_game} in game ·{" "}
+          {p.subject_type === "player" ? stat : p.market === "total" ? "Game total" : titleCase(p.market)} · rank {p.rank_in_game} in game ·{" "}
           <ProbabilityDisplay prob={p.prob} low={p.prob_low} high={p.prob_high} className="text-sm" />
         </div>
       </div>

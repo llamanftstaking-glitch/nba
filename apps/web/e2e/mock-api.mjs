@@ -1116,10 +1116,14 @@ function liveRoute(method, path, q, body, role) {
       const row = rows.find((r) => r.player_id === x.subject_id);
       const stat = x.market.startsWith("player_") ? x.market.replace("player_", "") : null;
       let current = stat ? (row ? (row[stat] ?? null) : null) : null;
-      if (!stat && lr && lr.status !== "scheduled") current = x.market === "total" ? lr.home.score + lr.away.score : lr.home.score - lr.away.score;
+      let diff = current == null || x.line == null ? null : +(current - x.line).toFixed(1);
+      if (!stat && lr && lr.status !== "scheduled") {
+        if (x.market === "total") { current = lr.home.score + lr.away.score; diff = +(current - x.line).toFixed(1); }
+        else { current = (lr.home.score - lr.away.score) * (x.side === "home" ? 1 : -1); diff = x.market === "spread" ? +(current + x.line).toFixed(1) : current; }
+      }
       const observation = !lr || lr.status === "scheduled" ? "not_started" : lr.status === "final" ? "final_awaiting_settlement" : "in_progress";
       tally[observation] += 1;
-      return { label: x.market_label, market: x.market, side: x.side, line: x.line, game_id: x.game_id, game_label: x.game_label, subject_id: x.subject_id, current, current_basis: current == null ? null : stat ? "FIXTURE live box score" : "home margin / total points", minutes: row?.minutes ?? null, difference_to_line: current == null || x.line == null ? null : +(current - x.line).toFixed(1), game_status: lr?.status ?? "scheduled", status_label: lr?.status_label ?? "Scheduled", period_label: lr?.period_label ?? "", clock: lr?.clock ?? null, observation, observed_at: lr && lr.status !== "scheduled" ? lr.observed_at : null, stale: lr?.stale ?? false,
+      return { label: x.market_label, market: x.market, side: x.side, line: x.line, game_id: x.game_id, game_label: x.game_label, subject_id: x.subject_id, current, current_basis: current == null ? null : stat ? "FIXTURE live box score" : x.market === "total" ? "total points" : "picked side's margin", minutes: row?.minutes ?? null, difference_to_line: diff, game_status: lr?.status ?? "scheduled", status_label: lr?.status_label ?? "Scheduled", period_label: lr?.period_label ?? "", clock: lr?.clock ?? null, observation, observed_at: lr && lr.status !== "scheduled" ? lr.observed_at : null, stale: lr?.stale ?? false,
         selection_id: x.id, rank_in_game: x.rank_in_game, subject_name: x.subject_name, subject_type: x.subject_type, team_abbr: x.team_abbr, team_logo_url: x.team_logo_url, headshot_url: x.headshot_url, price_american: x.price_american, prob: x.prob, prob_low: x.prob_low, prob_high: x.prob_high, classification: x.classification, projection: x.projection, settlement: null };
     });
     return { date, edition: null, items, total: items.length, tally, settled_results: {}, notes: ["FIXTURE note: current values are observations our server polled. They do not decide a pick.", "FIXTURE note: a pick's result appears only after settlement."] };
