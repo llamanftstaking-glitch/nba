@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.8.2 — 2026-11-29 (perf: Kalshi market watch no longer loads every observation)
+## 0.8.2 — 2026-11-29 (Kalshi load fix; top picks by stat; top picks live)
+* Top Picks → "By stat" (owner: "different top picks per prop… points, steals, 3 points… to build better parlays"):
+  `GET /picks/by-stat` groups the selections eligible for top picks (same rules: qualified, main line, model at or
+  above the floor, not invalidated, same order) by prop type and game market, one side per player per stat, not
+  capped at five per game.
+* Live → "Top picks live" (owner: "see the picks while the games are live"): `GET /live/top-picks` lists the ranked
+  picks with the observed statistic beside the line, minutes, clock and freshness; a result appears only from the
+  settlement of the pick's automatic paper ticket. The left sidebar is unchanged (a Live sub-tab).
+* Fix: live trackers now measure spread and moneyline legs as settlement grades them (the picked side's margin, plus
+  the spread); the research tracker had compared the home margin directly with the line.
 * Owner report: the home page stayed on "Loading the slate… The server has not answered yet" on a 10-game day.
   `/command-center` itself was fast; the home page also asked `/kalshi/markets?limit=1` just for the sync time and
   counts, and that endpoint loaded every stored Kalshi observation of the slate as ORM objects and computed movement

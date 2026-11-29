@@ -62,3 +62,6 @@ First-deployment commands and the daily rhythm are in DEPLOYMENT.md and RUNBOOK.
 The "Courtside" redesign was approved by the owner with two conditions, both met: the sidebar menu stays exactly as on
 production (asserted by the smoke suite against `main`), and team logos and player photos stay (picks now show them
 too). Remaining weaknesses and the unverified list are in `docs/design/aesthetic/07-APP-INTEGRATION.md`.
+
+## 2026-11-29: 0.8.2
+Top picks by stat and Top picks live IMPLEMENTED, TESTED on fixtures (backend and browser smoke). Kalshi load fix TESTED (171 backend, smoke 3697/0, 6.3 s to 0.7 s on a synthetic 345k-observation slate). Server M timing NOT VERIFIED until deployed.
