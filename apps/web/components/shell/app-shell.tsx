@@ -2,7 +2,7 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search, UserRound, X } from "lucide-react";
+import { Layers, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search, UserRound, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
@@ -264,6 +264,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <span className="sr-only xl:hidden">Search pages and players</span>
                   <kbd className="hidden rounded border border-rule-2 px-1.5 text-2xs font-semibold leading-5 text-muted xl:block">/</kbd>
                 </button>
+                <DLink href="/parlay-builder" aria-label="Parlay Builder" className="inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded border-2 border-ink bg-bg2 px-2.5 text-sm font-bold text-ink hover:bg-raised md:px-3.5" data-testid="parlay-builder-button">
+                  <Layers className="h-[18px] w-[18px]" aria-hidden />
+                  <span className="sm:hidden max-[379px]:sr-only">Builder</span>
+                  <span className="hidden sm:inline">Parlay Builder</span>
+                </DLink>
                 <JarvisLauncher />
                 <AccountMenu email={me.data?.user.email} role={me.data?.user.role} />
               </div>
