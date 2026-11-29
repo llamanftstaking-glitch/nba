@@ -37,6 +37,7 @@ import type {
   ResearchLab,
   ResultsResponse,
   SelectionsResponse,
+  StatBoardsResponse,
   SettingsResponse,
   TeamDetail,
   TeamListItem,
@@ -210,6 +211,7 @@ export const api = {
   game: (id: string) => get<GameDetail>(`/games/${encodeURIComponent(id)}`),
   selections: (p: { date?: string; classification?: string; market?: string; game_id?: string; ranked?: boolean; q?: string; limit?: number; offset?: number }) =>
     get<SelectionsResponse>("/selections", p),
+  picksByStat: (p: { date?: string; per_stat?: number }) => get<StatBoardsResponse>("/picks/by-stat", p),
   combos: (p: { date?: string; category: string }) => get<CombosResponse>("/combos", p),
   editions: (date?: string) => get<{ items: EditionListItem[] }>("/editions", { date }),
   edition: (id: number) => get<EditionDetail>(`/editions/${id}`),

@@ -133,6 +133,39 @@ def test_command_center_contract(app):
     assert empty["slate"]["n_games"] == 0 and empty["edition"] is None and empty["counts"]["combinations"] == 0
 
 
+def test_picks_by_stat_and_live_top_picks_tracker(app):
+    import json
+    c = login(app)
+    b = c.get(f"/api/v1/picks/by-stat?date={D}&per_stat=3").json()
+    assert [x["market"] for x in b["boards"]][:3] == ["player_pts", "player_reb", "player_ast"] and b["min_prob"] == R.RISK_POLICY["top_picks"]["min_prob"]
+    qualified = {x["id"]: x for x in c.get(f"/api/v1/selections?date={D}&classification=qualified").json()["items"]}
+    on_boards = [i for x in b["boards"] for i in x["items"]]
+    assert on_boards, "the synthetic slate has qualifying game markets"
+    for x in b["boards"]:
+        assert len(x["items"]) <= 3 and x["total"] >= len(x["items"])
+        for i in x["items"]:   # only selections that are eligible for top picks, in their own stat
+            assert i["market"] == x["market"] and i["id"] in qualified and i["prob"] >= b["min_prob"]
+    # live tracker: observation beside the line, never an outcome before settlement
+    t = c.get(f"/api/v1/live/top-picks?date={D}").json()
+    ranked = c.get(f"/api/v1/selections?date={D}&ranked=true").json()["items"]
+    assert t["total"] == len(ranked) and all(i["observation"] == "not_started" and i["settlement"] is None for i in t["items"])
+    gid = t["items"][0]["game_id"]
+    with gdb.session_scope() as s:
+        s.add(gdb.LiveGame(game_id=gid, espn_event_id="T1", game_date=SLATE, status="live", provider_status="STATUS_IN_PROGRESS",
+                           period=2, clock="5:00", home_score=50, away_score=44))
+    t = c.get(f"/api/v1/live/top-picks?date={D}").json()
+    mine = [i for i in t["items"] if i["game_id"] == gid]
+    assert all(i["observation"] == "in_progress" and i["period_label"] for i in mine) and t["tally"]["in_progress"] == len(mine)
+    for i in mine:
+        if i["market"] == "total":
+            assert i["current"] == 94 and i["difference_to_line"] == round(94 - i["line"], 1)
+        elif i["market"] in ("spread", "moneyline"):
+            assert i["current"] == 6
+    blob = json.dumps(t).lower()
+    assert not any(w in blob for w in ('"won"', '"lost"', "winning", "losing", '"hit"', "cashed", "real-time feed"))
+    with gdb.session_scope() as s:
+        s.delete(s.get(gdb.LiveGame, gid))
+
 def test_selections_combos_editions_and_builder(app):
     c = login(app)
     sel = c.get(f"/api/v1/selections?date={D}").json()["items"]

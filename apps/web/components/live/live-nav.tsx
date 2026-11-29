@@ -6,6 +6,7 @@ import { DLink } from "@/lib/date";
 
 const ITEMS = [
   ["/live", "Live games"],
+  ["/live/top-picks", "Top picks live"],
   ["/live/following", "My following"],
   ["/live/research-tracker", "Research tracker"],
 ] as const;

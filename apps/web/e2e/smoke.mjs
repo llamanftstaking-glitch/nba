@@ -45,7 +45,7 @@ const DISCLAIMER = "Research and paper testing only. No outcome is guaranteed. N
 const FORBIDDEN = [/\block\b/i, /\blocks\b/i, /guaranteed/i, /guarantee\b/i, /free money/i, /risk[- ]free/i, /can(?:[’']?t|not) lose/i, /sure thing/i, /sharp money/i, /smart money/i, /insider/i, /real[- ]?time/i, /live odds/i];
 
 const NAV = ["/live", "/jarvis", "/cortex", "/", "/games", "/picks", "/player-props", "/kalshi-intelligence", "/lineups", "/parlays", "/parlays/same-game", "/players", "/minutes", "/players/compare", "/players/history", "/matchups", "/injuries", "/builder", "/tickets", "/research/daily", "/results", "/performance", "/research-lab", "/agents", "/models", "/data-health", "/settings"];
-const OTHER = ["/kalshi-intelligence/KXFIX-A-PTS25", "/kalshi-intelligence/KXFIX-A-DD", "/games/FIX-G1", "/games/FIX-G2", "/players/9001", "/players/9004", "/players/compare?ids=9001,9005", "/teams", "/teams/1", "/exposure", "/markets", "/simulations", "/backtesting", "/admin", "/admin/ai-budget", "/live/following", "/live/research-tracker", "/games/FIX-G1?tab=boxscore", "/games/FIX-G1?tab=plays", "/games/FIX-G1?tab=rotations", "/games/FIX-G1?tab=overview", "/cortex?tab=encyclopedia", "/cortex?tab=playbook", "/cortex?tab=statistics", "/cortex?tab=player-dna", "/cortex?tab=player-dna&player=9001", "/cortex?tab=team-dna", "/cortex?tab=team-dna&team=1", "/cortex?tab=coach-dna", "/cortex?tab=coach-dna&team=1", "/cortex?tab=research", "/cortex?tab=sources", "/cortex?tab=coverage", "/cortex?tab=evaluations", "/cortex/fix-shot-clock"];
+const OTHER = ["/kalshi-intelligence/KXFIX-A-PTS25", "/kalshi-intelligence/KXFIX-A-DD", "/games/FIX-G1", "/games/FIX-G2", "/players/9001", "/players/9004", "/players/compare?ids=9001,9005", "/teams", "/teams/1", "/exposure", "/markets", "/simulations", "/backtesting", "/admin", "/admin/ai-budget", "/live/following", "/live/research-tracker", "/live/top-picks", "/games/FIX-G1?tab=boxscore", "/games/FIX-G1?tab=plays", "/games/FIX-G1?tab=rotations", "/games/FIX-G1?tab=overview", "/cortex?tab=encyclopedia", "/cortex?tab=playbook", "/cortex?tab=statistics", "/cortex?tab=player-dna", "/cortex?tab=player-dna&player=9001", "/cortex?tab=team-dna", "/cortex?tab=team-dna&team=1", "/cortex?tab=coach-dna", "/cortex?tab=coach-dna&team=1", "/cortex?tab=research", "/cortex?tab=sources", "/cortex?tab=coverage", "/cortex?tab=evaluations", "/cortex/fix-shot-clock"];
 // The ten pages captured at every viewport for design review.
 const GALLERY = [["/", "overview"], ["/games", "games"], ["/lineups", "lineups"], ["/player-props", "player-props"], ["/players/9001", "player-profile"], ["/games/FIX-G1", "game"], ["/parlays", "parlays"], ["/results", "results"], ["/agents", "agents"], ["/data-health", "data-health"], ["/kalshi-intelligence", "kalshi"], ["/kalshi-intelligence/KXFIX-A-PTS25", "kalshi-detail"], ["/minutes", "minutes"], ["/injuries", "injuries"], ["/jarvis", "jarvis"], ["/admin/ai-budget", "ai-budget"], ["/live", "live"], ["/games/FIX-G1?tab=overview", "live-game"], ["/games/FIX-G1?tab=boxscore", "live-boxscore"], ["/games/FIX-G1?tab=rotations", "live-rotations"], ["/cortex", "cortex"], ["/cortex?tab=encyclopedia", "cortex-encyclopedia"], ["/cortex/fix-shot-clock", "cortex-record"], ["/cortex?tab=player-dna&player=9001", "cortex-player"], ["/cortex?tab=team-dna&team=1", "cortex-team"]];
 // Owner instruction (2026-11-27): the menu stays exactly as on main. lib/nav-destinations.json mirrors
@@ -429,6 +429,17 @@ async function liveFlow(page, label, errors, shot) {
   check(`[${label}] player: "Live now" block with the game, the observed line, freshness and the threshold`, (await pl.getAttribute("data-live")) === "1" && /Live now/i.test(await pl.innerText()) && (await pl.locator('[data-testid="player-live-game"]').getAttribute("href")).includes("/games/FIX-G1") && (await pl.locator('[data-testid="player-live-line"]').count()) === 1 && (await pl.locator('[data-testid="freshness"]').count()) === 1 && (await pl.locator('[data-testid="milestone"]').count()) === 1);
   await go("/players/9004");
   check(`[${label}] player: no live block content for a player who is not playing`, (await page.locator('[data-testid="player-live"][data-live="1"]').count()) === 0);
+
+  // --- top picks live (owner: see the top picks while the games are played) ---
+  await go("/live/top-picks");
+  const tp = page.locator('[data-testid="live-top-pick"]');
+  const tpText = (await tp.allInnerTexts()).join(" ").replace(/\s+/g, " ");
+  check(`[${label}] top picks live: every ranked pick listed with its line, current value and game status`, (await tp.count()) >= 3 && /In progress|Not started/.test(tpText) && (await page.locator('[data-testid="live-top-picks-tally"]').count()) === 1);
+  check(`[${label}] top picks live: a pick in a game in progress shows its observed value against the line`, /(above|below) the line|on the line/.test(tpText) && (await page.locator('[data-testid="live-current"]').count()) === (await tp.count()));
+  const tpBad = tpText.match(OUTCOME_WORDS);
+  check(`[${label}] top picks live: no pick is worded as an outcome while unsettled`, !tpBad, tpBad ? `"${tpBad[0]}" in: ${tpText.slice(Math.max(0, tpBad.index - 40), tpBad.index + 40)}` : "");
+  check(`[${label}] top picks live: rows carry no outcome colour`, (await tp.evaluateAll((a) => a.every((e) => ![...e.querySelectorAll("*")].some((c) => /\b(text-bad|bg-bad|text-good|bg-good)\b/.test(String(c.className)))))));
+  check(`[${label}] top picks live: player picks show the player's photo or initials`, (await page.locator('[data-testid="live-top-pick"] img, [data-testid="live-top-pick"] [data-testid="avatar-fallback"]').count()) >= 1);
 
   // --- research tracker ---
   await go("/live/research-tracker");
@@ -820,7 +831,7 @@ async function runViewport(browser, label, viewport) {
     check(`[${label}] all nine extra pages open by click from Settings`, reached === 9, `reached ${reached}; failed: ${failed.join(", ")}`);
     await page.goto(`${BASE}/live`);
     await settle(page);
-    check(`[${label}] /live keeps its sub-navigation to My following and the Research tracker`, (await page.locator('[data-testid="live-nav"] a').evaluateAll((a) => a.map((e) => new URL(e.href).pathname).join(","))) === "/live,/live/following,/live/research-tracker");
+    check(`[${label}] /live keeps its sub-navigation to My following and the Research tracker`, (await page.locator('[data-testid="live-nav"] a').evaluateAll((a) => a.map((e) => new URL(e.href).pathname).join(","))) === "/live,/live/top-picks,/live/following,/live/research-tracker");
     await page.locator('button[aria-label="Collapse navigation"]').click();
     const w1 = await page.locator('[data-testid="sidebar"]').evaluate((e) => Math.round(e.getBoundingClientRect().width));
     await page.reload();
@@ -1034,6 +1045,24 @@ async function runViewport(browser, label, viewport) {
       const img = r.querySelector("img"); return img ? img.getAttribute("alt") || "photo" : r.querySelector('[data-testid="avatar-fallback"]') ? "initials" : "none";
     }));
     check(`[${label}] picks: each team pick shows its team logo and each player pick the player's photo`, marks.includes("Orlando Magic logo") && marks.includes("photo"), JSON.stringify(marks));
+  }
+  {
+    // owner: top picks per prop type to build parlays
+    await page.locator('[role="tab"]', { hasText: "By stat" }).first().click();
+    await page.locator('[data-testid="stat-boards"]').waitFor({ timeout: 8000 }).catch(() => {});
+    const chips = page.locator('[data-testid="stat-chip"]');
+    const markets = await chips.evaluateAll((a) => a.map((e) => e.getAttribute("data-market")));
+    check(`[${label}] picks by stat: one tab per prop type, points first`, markets[0] === "player_pts" && markets.includes("player_fg3m") && markets.includes("player_stl") && markets.includes("total"), markets.join(","));
+    const enabled = await chips.evaluateAll((a) => a.filter((e) => !e.disabled).map((e) => e.getAttribute("data-market")));
+    let okAll = enabled.length > 0;
+    for (const m of enabled) {
+      await page.locator(`[data-testid="stat-chip"][data-market="${m}"]`).click();
+      const rows = await page.locator('[data-testid="stat-board-list"] [data-testid="selection-row"]').count();
+      if (rows < 1) okAll = false;
+    }
+    check(`[${label}] picks by stat: each stat with qualifying picks lists them`, okAll, enabled.join(","));
+    await page.locator('[role="tab"]', { hasText: "Top picks" }).first().click();
+    await page.waitForTimeout(300);
   }
   check(`[${label}] picks: ranked view grouped by game`, (await page.locator('[data-testid="selection-game-group"]').count()) === 2 && (await page.locator('[data-testid="selection-row"]').count()) === 3);
   check(`[${label}] picks: tab counts from the API`, (await page.locator('[data-tab="ranked"]').innerText()).replace(/\s+/g, " ") === "Top picks 3" && (await page.locator('[data-tab="rejected"]').innerText()).replace(/\s+/g, " ") === "Rejected 3" && (await page.locator('[data-tab="stale"]').innerText()).replace(/\s+/g, " ") === "Stale 0");
@@ -1782,7 +1811,7 @@ async function runViewport(browser, label, viewport) {
  */
 async function largeSlate(browser) {
   const LIMITS = [[1440, 900, 12000], [390, 844, 15000]];
-  const routes = [...NAV, "/games/FIX-L1", "/players/9001", "/kalshi-intelligence/KXFIX-L-20000-pts-5", "/markets", "/simulations", "/backtesting", "/exposure", "/admin/ai-budget", "/live/following", "/live/research-tracker", "/games/FIX-G1?tab=boxscore", "/games/FIX-G1?tab=plays", "/games/FIX-G1?tab=rotations", "/cortex?tab=encyclopedia", "/cortex?tab=playbook", "/cortex?tab=statistics", "/cortex?tab=player-dna", "/cortex?tab=player-dna&player=9001", "/cortex?tab=team-dna", "/cortex?tab=team-dna&team=1", "/cortex?tab=coach-dna", "/cortex?tab=coach-dna&team=1", "/cortex?tab=research", "/cortex?tab=sources", "/cortex?tab=coverage", "/cortex?tab=evaluations", "/cortex/fix-shot-clock"];
+  const routes = [...NAV, "/games/FIX-L1", "/players/9001", "/kalshi-intelligence/KXFIX-L-20000-pts-5", "/markets", "/simulations", "/backtesting", "/exposure", "/admin/ai-budget", "/live/following", "/live/research-tracker", "/live/top-picks", "/games/FIX-G1?tab=boxscore", "/games/FIX-G1?tab=plays", "/games/FIX-G1?tab=rotations", "/cortex?tab=encyclopedia", "/cortex?tab=playbook", "/cortex?tab=statistics", "/cortex?tab=player-dna", "/cortex?tab=player-dna&player=9001", "/cortex?tab=team-dna", "/cortex?tab=team-dna&team=1", "/cortex?tab=coach-dna", "/cortex?tab=coach-dna&team=1", "/cortex?tab=research", "/cortex?tab=sources", "/cortex?tab=coverage", "/cortex?tab=evaluations", "/cortex/fix-shot-clock"];
   for (const [width, height, maxHeight] of LIMITS) {
     const tag = `large ${width}`;
     console.log(`\n== large slate ${width}x${height} ==`);

@@ -394,6 +394,8 @@ export type CombosResponse = {
   counts: Record<string, number>;
   items: Combo[];
 };
+export type StatBoard = { market: string; stat: string | null; label: string; kind: "player" | "game"; total: number; items: Selection[] };
+export type StatBoardsResponse = { date: string; edition: EditionRef | null; policy: string; min_prob: number; boards: StatBoard[]; notes: string[] };
 export type SelectionsResponse = { edition: EditionRef | null; items: Selection[]; total: number; counts: Record<string, number> };
 
 export type PlayerListItem = {

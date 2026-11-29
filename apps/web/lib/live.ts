@@ -166,6 +166,33 @@ export type TrackerLeg = {
 export type TrackerItem = { ticket_id: number; kind: string; engine: string; structure: string; classification: string; created_at: string; status: "pending" | "settled"; settlement: { result: string; settled_at: string; reason: string | null } | null; legs: TrackerLeg[] };
 export type Tracker = { date: string; total: number; notes: string[]; items: TrackerItem[] };
 
+export type TopPickLive = TrackerLeg & {
+  selection_id: number;
+  rank_in_game: number;
+  subject_name: string;
+  subject_type: "team" | "game" | "player";
+  team_abbr: string | null;
+  team_logo_url: string | null;
+  headshot_url: string | null;
+  price_american: number | null;
+  prob: number | null;
+  prob_low: number | null;
+  prob_high: number | null;
+  classification: string;
+  projection: number | null;
+  minutes: number | null;
+  settlement: { result: string; settled_at: string } | null;
+};
+export type TopPicksLive = {
+  date: string;
+  edition: { id: number; kind: string; version: number } | null;
+  total: number;
+  tally: { not_started: number; in_progress: number; final_awaiting_settlement: number; settled: number };
+  settled_results: Record<string, number>;
+  notes: string[];
+  items: TopPickLive[];
+};
+
 export const MILESTONE_STATS = ["pts", "reb", "ast", "fg3m", "stl", "blk", "min", "pra", "pr", "pa", "ra", "double_double"] as const;
 
 const g = encodeURIComponent;
@@ -184,6 +211,7 @@ export const live = {
   addMilestone: (body: { player_id: number; stat: string; threshold: number; date?: string; notify?: boolean }) => http.post<Milestone>("/live/milestones", body),
   deleteMilestone: (id: number) => http.post<unknown>(`/live/milestones/${id}/delete`),
   tracker: (date?: string) => http.get<Tracker>("/live/research-tracker", { date }),
+  topPicks: (date?: string) => http.get<TopPicksLive>("/live/top-picks", { date }),
 };
 
 export const isInProgress = (status: string) => status === "live" || status === "overtime" || status === "halftime" || status === "end_period";

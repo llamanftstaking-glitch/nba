@@ -12,10 +12,12 @@ import { useSelectedDate } from "@/lib/date";
 import { fmtDateTimeET, titleCase } from "@/lib/format";
 import { useGames, useSelections } from "@/lib/queries";
 import { useDebounced } from "@/lib/use-debounced";
+import { StatBoards } from "@/components/stat-boards";
 
 const LIMIT = 25;
 const TABS = [
   ["ranked", "Top picks", "No selection qualified for this slate. That is a valid research outcome."],
+  ["by_stat", "By stat", ""],
   ["qualified", "Qualified (all)", "No selection qualified for this slate."],
   ["watchlist", "Watchlist", "Nothing is on the watchlist for this slate."],
   ["stale", "Stale", "No selection is stale. Selections become stale only when a freshness check fails."],
@@ -32,9 +34,10 @@ export default function PicksPage() {
   const search = useDebounced(text.trim(), 300);
   const games = useGames(date);
   const ranked = tab === "ranked";
+  const byStat = tab === "by_stat";
   // Top picks: the API's ranked view (at most five per game). Every other tab is paged, 25 at a time.
   const q = useSelections(
-    ranked
+    ranked || byStat
       ? { date, ranked: true, q: search || undefined, game_id: game || undefined, limit: 200 }
       : { date, classification: tab, q: search || undefined, game_id: game || undefined, limit: LIMIT, offset },
   );
@@ -58,6 +61,10 @@ export default function PicksPage() {
         }
       />
       <Tabs label="Selection view" scroll value={tab} onChange={(v) => { setTab(v); reset(); }} items={TABS.map(([id, label]) => ({ id, label, count: count(id) }))} />
+      {byStat ? (
+        <StatBoards date={date} />
+      ) : (
+      <>
       <div className="grid grid-cols-2 gap-3 sm:max-w-xl">
         <label>
           <span className="sr-only">Search selections</span>
@@ -101,6 +108,8 @@ export default function PicksPage() {
           }
         </QueryView>
       </Panel>
+      </>
+      )}
     </div>
   );
 }

@@ -771,11 +771,20 @@ for (const x of LG.sels) SEL_BY_ID.set(x.id, x);
 const LEDITION = { id: 500, key: `FIXTURE-${TODAY}-large-v1`, kind: "update", version: 1, published_at: iso(20) };
 const lcounts = () => ({ ...classCounts(LG.sels), qualified: LG.sels.filter((x) => x.rank_in_game != null && x.rank_in_game <= 5 && isQual(x)).length, combinations: 48, markets_analyzed: LG.sels.length, not_qualified_total: LG.sels.filter((x) => !isQual(x) && x.classification !== "watchlist").length });
 const lchanges = () => Array.from({ length: 200 }, (_, i) => ({ type: i % 2 ? "market_move" : "reclassified", text: `FIXTURE change ${i + 1}: FIXTURE L${(i % 9) + 1} Player ${(i % 20) + 1} line moved.` }));
+
+const BOARD_MARKETS = [["player_pts", "Points"], ["player_reb", "Rebounds"], ["player_ast", "Assists"], ["player_fg3m", "Three-pointers made"], ["player_stl", "Steals"], ["player_blk", "Blocks"], ["player_tov", "Turnovers"], ["player_pra", "Points + Rebounds + Assists"], ["player_pr", "Points + Rebounds"], ["player_pa", "Points + Assists"], ["player_ra", "Rebounds + Assists"], ["spread", "Spread"], ["moneyline", "Moneyline"], ["total", "Game total"]];
+function statBoards(sels, edition, date, q) {
+  const per = Number(q.get("per_stat") || 10);
+  const ok = sels.filter((x) => isQual(x) && (x.prob ?? 0) >= 0.55).sort((a, b) => (b.prob_low - b.breakeven) - (a.prob_low - a.breakeven) || b.prob - a.prob);
+  const boards = BOARD_MARKETS.map(([m, label]) => { const xs = ok.filter((x) => x.market === m); return { market: m, stat: m.startsWith("player_") ? m.slice(7) : null, label, kind: m.startsWith("player_") ? "player" : "game", total: xs.length, items: xs.slice(0, per) }; });
+  return { date, edition, policy: "gizer-risk-1.3", min_prob: 0.55, boards, notes: ["FIXTURE note: same rules as top picks, not capped at five per game.", "FIXTURE note: a model estimate is not an observed hit rate."] };
+}
 function largeRoute(method, path, q) {
   if (method !== "GET") return undefined;
   if (path === "/games") return { date: TODAY, games: LG.games };
   if (path === "/command-center") { const c = commandCenter(TODAY); return { ...c, edition: LEDITION, editions: [LEDITION], slate: { n_games: 9, games: LG.games }, counts: { markets_analyzed: LG.sels.length, qualified_selections: 180, combinations: 48, high_confidence: 0, rejected: 378 }, lineups_summary: { confirmed: 0, projected: 18, unknown: 0 } }; }
   if (path === "/selections") return { edition: LEDITION, ...selectionsPage(LG.sels, q) };
+  if (path === "/picks/by-stat") return statBoards(LG.sels, LEDITION, TODAY, q);
   if (path === "/combos") { const cat = q.get("category") || "double"; return { edition: LEDITION, category: cat, counts: Object.fromEntries(Object.entries(LG.combos).map(([k, v]) => [k, v.length])), items: LG.combos[cat] ?? [] }; }
   if (path === "/editions") return { items: [{ ...LEDITION, counts: lcounts(), changes: lchanges() }] };
   if (path === "/editions/500") {
@@ -1097,6 +1106,23 @@ function liveRoute(method, path, q, body, role) {
         legs: t.legs.map((l) => { const sel0 = SEL_BY_ID.get(l.selection_id); const row = rows.find((r) => r.player_id === sel0?.subject_id); const stat = l.market.replace("player_", ""); const current = row && l.game_id === g.id ? (row[stat] ?? null) : null; const lr = l.game_id === g.id ? liveRow(g) : liveRow(liveGame(l.game_id) ?? g); return { label: l.label, market: l.market, side: l.side, line: l.line, game_id: l.game_id, game_label: l.game_label, subject_id: sel0?.subject_id ?? null, current, current_basis: current == null ? null : "FIXTURE live box score", difference_to_line: current == null || l.line == null ? null : +(current - l.line).toFixed(1), game_status: lr.status, status_label: lr.status_label, period_label: lr.period_label, clock: lr.clock, observation: lr.status === "scheduled" ? "not_started" : lr.status === "final" ? "final_awaiting_settlement" : "in_progress", observed_at: lr.status === "scheduled" ? null : lr.observed_at, stale: lr.stale }; }) }));
       return { date, total: items.length, notes: ["FIXTURE note: a leg has an outcome only once its ticket is settled.", "FIXTURE note: current values are observations from the box score."], items };
     }
+  }
+  if (method === "GET" && path === "/live/top-picks") {
+    const picks = (SELECTIONS[date] ?? []).filter((x) => x.rank_in_game != null && isQual(x));
+    const tally = { not_started: 0, in_progress: 0, final_awaiting_settlement: 0, settled: 0 };
+    const items = picks.map((x) => {
+      const g = liveGame(x.game_id); const lr = g ? liveRow(g) : null; const ph = lr?._ph;
+      const rows = g && ph && ph.status !== "scheduled" ? [...boxTeam(g, "home", ph).players, ...boxTeam(g, "away", ph).players] : [];
+      const row = rows.find((r) => r.player_id === x.subject_id);
+      const stat = x.market.startsWith("player_") ? x.market.replace("player_", "") : null;
+      let current = stat ? (row ? (row[stat] ?? null) : null) : null;
+      if (!stat && lr && lr.status !== "scheduled") current = x.market === "total" ? lr.home.score + lr.away.score : lr.home.score - lr.away.score;
+      const observation = !lr || lr.status === "scheduled" ? "not_started" : lr.status === "final" ? "final_awaiting_settlement" : "in_progress";
+      tally[observation] += 1;
+      return { label: x.market_label, market: x.market, side: x.side, line: x.line, game_id: x.game_id, game_label: x.game_label, subject_id: x.subject_id, current, current_basis: current == null ? null : stat ? "FIXTURE live box score" : "home margin / total points", minutes: row?.minutes ?? null, difference_to_line: current == null || x.line == null ? null : +(current - x.line).toFixed(1), game_status: lr?.status ?? "scheduled", status_label: lr?.status_label ?? "Scheduled", period_label: lr?.period_label ?? "", clock: lr?.clock ?? null, observation, observed_at: lr && lr.status !== "scheduled" ? lr.observed_at : null, stale: lr?.stale ?? false,
+        selection_id: x.id, rank_in_game: x.rank_in_game, subject_name: x.subject_name, subject_type: x.subject_type, team_abbr: x.team_abbr, team_logo_url: x.team_logo_url, headshot_url: x.headshot_url, price_american: x.price_american, prob: x.prob, prob_low: x.prob_low, prob_high: x.prob_high, classification: x.classification, projection: x.projection, settlement: null };
+    });
+    return { date, edition: null, items, total: items.length, tally, settled_results: {}, notes: ["FIXTURE note: current values are observations our server polled. They do not decide a pick.", "FIXTURE note: a pick's result appears only after settlement."] };
   }
   if (method === "POST" && path.startsWith("/live/")) {
     if (role !== "owner") return { __status: 403, ...err("forbidden", "FIXTURE: following requires the owner account.") };
@@ -1440,6 +1466,7 @@ function route(method, path, q, body) {
     if (path === "/data-health/providers") return { items: PROVIDERS };
     if (path === "/performance/strategies") return STRATEGIES;
     if (path.startsWith("/games/")) return gameDetail(decodeURIComponent(path.slice(7))) ?? { __status: 404, ...err("not_found", "FIXTURE: game not found.") };
+    if (path === "/picks/by-stat") { const eds = EDITIONS[date] ?? []; return statBoards(SELECTIONS[date] ?? [], eds[eds.length - 1] ?? null, date, q); }
     if (path === "/selections") {
       const eds = EDITIONS[date] ?? [];
       return { edition: eds[eds.length - 1] ?? null, ...selectionsPage(SELECTIONS[date] ?? [], q) };

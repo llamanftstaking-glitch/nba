@@ -460,6 +460,37 @@ STAT_OF_MARKET = {"player_pts": "pts", "player_reb": "reb", "player_ast": "ast",
                   "player_blk": "blk", "player_tov": "tov", "player_pra": "pra", "player_pr": "pr", "player_pa": "pa", "player_ra": "ra"}
 
 
+def _live_maps(s, d) -> tuple[dict, dict]:
+    lgs = {x.game_id: x for x in s.scalars(select(LiveGame).where(LiveGame.game_date == d))}
+    boxes: dict[tuple, LivePlayerBox] = {}
+    for b in s.scalars(select(LivePlayerBox).where(LivePlayerBox.game_id.in_(list(lgs) or ["-"]))):
+        if b.player_id:
+            boxes[(b.game_id, b.player_id)] = b
+    return lgs, boxes
+
+
+def _observe_leg(leg: dict, lgs: dict, boxes: dict, now) -> dict:
+    """A leg's observed statistic beside its line. Observation only: never called won or lost before settlement."""
+    lg = lgs.get(leg.get("game_id"))
+    stat = STAT_OF_MARKET.get(leg.get("market"))
+    b = boxes.get((leg.get("game_id"), leg.get("subject_id")))
+    cur = L.combo({k: getattr(b, k) for k in ("minutes", *L.STAT_KEYS)}, stat) if b is not None and stat else None
+    if stat is None and lg is not None and lg.home_score is not None:
+        total, margin = lg.home_score + lg.away_score, lg.home_score - lg.away_score
+        cur = total if leg.get("market") == "total" else margin if leg.get("market") in ("spread", "moneyline") else None
+    status = lg.status if lg else "scheduled"
+    return {"label": leg.get("label"), "market": leg.get("market"), "side": leg.get("side"), "line": leg.get("line"),
+            "game_id": leg.get("game_id"), "game_label": leg.get("game_label"), "subject_id": leg.get("subject_id"),
+            "current": cur, "current_basis": "live box score" if stat else "home margin / total points" if cur is not None else None,
+            "minutes": None if b is None else b.minutes,
+            "difference_to_line": None if cur is None or leg.get("line") is None else round(cur - leg["line"], 1),
+            "game_status": status, "status_label": L.STATUS_LABEL.get(status, status),
+            "period_label": L.period_label(lg.period, status) if lg else "", "clock": lg.clock if lg else None,
+            "observation": ("not_started" if status == "scheduled" else "in_progress" if status in L.IN_PLAY
+                            else "final_awaiting_settlement" if status == "final" else status),
+            **{k: v for k, v in _fresh(lg, now).items() if k in ("observed_at", "stale")}}
+
+
 @api.get("/live/research-tracker")
 def live_research_tracker(date: str | None = None, limit: int = Query(60, ge=1, le=200)):
     """Paper tickets for a date with each leg's observed statistic beside its threshold. Observation only: a leg
@@ -471,32 +502,12 @@ def live_research_tracker(date: str | None = None, limit: int = Query(60, ge=1, 
         settled = {}
         for st in s.scalars(select(PaperSettlement).where(PaperSettlement.ticket_id.in_([t.id for t in tickets] or [0])).order_by(PaperSettlement.id)):
             settled[st.ticket_id] = st          # the latest row per ticket is current
-        lgs = {x.game_id: x for x in s.scalars(select(LiveGame).where(LiveGame.game_date == d))}
-        boxes: dict[tuple, LivePlayerBox] = {}
-        for b in s.scalars(select(LivePlayerBox).where(LivePlayerBox.game_id.in_(list(lgs) or ["-"]))):
-            if b.player_id:
-                boxes[(b.game_id, b.player_id)] = b
+        lgs, boxes = _live_maps(s, d)
         items = []
         for t in tickets:
             legs = []
             for leg in t.legs or []:
-                lg = lgs.get(leg.get("game_id"))
-                stat = STAT_OF_MARKET.get(leg.get("market"))
-                b = boxes.get((leg.get("game_id"), leg.get("subject_id")))
-                cur = L.combo({k: getattr(b, k) for k in ("minutes", *L.STAT_KEYS)}, stat) if b is not None and stat else None
-                if stat is None and lg is not None and lg.home_score is not None:
-                    total, margin = lg.home_score + lg.away_score, lg.home_score - lg.away_score
-                    cur = total if leg.get("market") == "total" else margin if leg.get("market") in ("spread", "moneyline") else None
-                status = lg.status if lg else "scheduled"
-                legs.append({"label": leg.get("label"), "market": leg.get("market"), "side": leg.get("side"), "line": leg.get("line"),
-                             "game_id": leg.get("game_id"), "game_label": leg.get("game_label"), "subject_id": leg.get("subject_id"),
-                             "current": cur, "current_basis": "live box score" if stat else "home margin / total points" if cur is not None else None,
-                             "difference_to_line": None if cur is None or leg.get("line") is None else round(cur - leg["line"], 1),
-                             "game_status": status, "status_label": L.STATUS_LABEL.get(status, status),
-                             "period_label": L.period_label(lg.period, status) if lg else "", "clock": lg.clock if lg else None,
-                             "observation": ("not_started" if status == "scheduled" else "in_progress" if status in L.IN_PLAY
-                                             else "final_awaiting_settlement" if status == "final" else status),
-                             **{k: v for k, v in _fresh(lg, now).items() if k in ("observed_at", "stale")}})
+                legs.append(_observe_leg(leg, lgs, boxes, now))
             st = settled.get(t.id)
             items.append({"ticket_id": t.id, "kind": t.kind, "engine": t.engine, "structure": t.structure, "classification": t.classification,
                           "created_at": t.created_at, "legs": legs,
@@ -506,3 +517,53 @@ def live_research_tracker(date: str | None = None, limit: int = Query(60, ge=1, 
                 "notes": ["Current values are observations during the game. A ticket is settled only after the final box score is "
                           "verified against the contract rules, by the settlement job.",
                           "Paper testing only. Nothing here is a wagering recommendation."]}
+
+
+@api.get("/live/top-picks")
+def live_top_picks(date: str | None = None):
+    """Today's top picks with each pick's observed statistic beside its line while games are played. Observation only:
+    a pick is never called a hit or a miss here. The result shown after a game comes from the settlement job, which
+    grades the automatic paper ticket for that pick against the final box score."""
+    from .api import View
+    from .research import QUALIFIED
+    d = _date(date) if date else L.today_et()
+    now = utcnow()
+    with session_scope() as s:
+        v = View(s, d)
+        picks = sorted((x for x in v.selections() if x.rank_in_game and x.classification in QUALIFIED and x.id not in v.inv_sel),
+                       key=lambda x: (x.game_id, x.rank_in_game))
+        lgs, boxes = _live_maps(s, d)
+        # settlement of each pick's automatic single paper ticket (latest settlement row per ticket is current)
+        singles = {}
+        for t in s.scalars(select(PaperTicket).where(PaperTicket.game_date == d, PaperTicket.kind == "single")):
+            sid = (t.legs or [{}])[0].get("selection_id")
+            if sid is not None:
+                singles[sid] = t.id
+        settled = {}
+        for st in s.scalars(select(PaperSettlement).where(PaperSettlement.ticket_id.in_(list(singles.values()) or [0]))
+                            .order_by(PaperSettlement.id)):
+            settled[st.ticket_id] = st
+        items, tally = [], {"not_started": 0, "in_progress": 0, "final_awaiting_settlement": 0, "settled": 0}
+        for x in picks:
+            sel = v.sel(x)
+            obs = _observe_leg({"label": sel["market_label"], "market": x.market, "side": x.side, "line": x.line,
+                                "game_id": x.game_id, "game_label": sel["game_label"], "subject_id": x.subject_id}, lgs, boxes, now)
+            st = settled.get(singles.get(x.id))
+            settlement = None if st is None else {"result": st.result, "settled_at": st.settled_at}
+            if settlement is not None:
+                tally["settled"] += 1
+            elif obs["observation"] in tally:
+                tally[obs["observation"]] += 1
+            items.append({**obs, "selection_id": x.id, "rank_in_game": x.rank_in_game, "subject_name": x.subject_name,
+                          "subject_type": x.subject_type, "team_abbr": sel["team_abbr"], "team_logo_url": sel.get("team_logo_url"),
+                          "headshot_url": sel.get("headshot_url"), "price_american": x.price_american, "prob": x.prob,
+                          "prob_low": x.prob_low, "prob_high": x.prob_high, "classification": x.classification,
+                          "projection": x.projection, "settlement": settlement})
+        results = [i["settlement"]["result"] for i in items if i["settlement"]]
+        return {"date": d, "edition": None if v.latest is None else {"id": v.latest.id, "kind": v.latest.kind, "version": v.latest.version},
+                "items": items, "total": len(items), "tally": tally,
+                "settled_results": {r: results.count(r) for r in sorted(set(results))},
+                "notes": ["Current values are observations our server polled from the live feed, with their time. They are not "
+                          "real-time and do not decide a pick.",
+                          "A pick's result appears only after the final box score is verified by the settlement job.",
+                          "Paper research only. Nothing here is a wagering recommendation."]}

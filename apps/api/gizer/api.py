@@ -624,6 +624,46 @@ def selections(date: str | None = None, classification: str | None = None, marke
                 "counts": counts}
 
 
+BOARD_MARKETS = ("player_pts", "player_reb", "player_ast", "player_fg3m", "player_stl", "player_blk", "player_tov",
+                 "player_pra", "player_pr", "player_pa", "player_ra", "spread", "moneyline", "total")
+BOARD_LABEL = {"spread": "Spread", "moneyline": "Moneyline", "total": "Game total"}
+
+
+@api.get("/picks/by-stat")
+def picks_by_stat(date: str | None = None, per_stat: int = Query(10, ge=1, le=50)):
+    """Qualified main-line picks grouped by stat, for building parlays one prop type at a time.
+
+    Same eligibility as top picks (risk policy: qualified, main line, model probability at or above the top-pick
+    floor, not invalidated) and the same order; one side per player (or game) per stat. Unlike the top-picks list it
+    is not capped at five per game, so every stat has its own ranking."""
+    from .research import STAT_NAME, _rank_key, top_pick_eligible
+    d = _date(date)
+    with session_scope() as s:
+        v = View(s, d)
+        groups: dict[str, list] = {}
+        for x in v.selections():
+            if x.market in BOARD_MARKETS and x.id not in v.inv_sel and top_pick_eligible(x):
+                groups.setdefault(x.market, []).append(x)
+        boards = []
+        for m in BOARD_MARKETS:
+            seen, keep = set(), []
+            for x in sorted(groups.get(m, []), key=_rank_key):
+                k = (x.game_id, x.subject_type, x.subject_id if x.subject_type == "player" else None)
+                if k in seen:
+                    continue
+                seen.add(k)
+                keep.append(x)
+            boards.append({"market": m, "stat": MARKET_STAT.get(m),
+                           "label": STAT_NAME.get(MARKET_STAT[m]) if m in MARKET_STAT else BOARD_LABEL[m],
+                           "kind": "player" if m in MARKET_STAT else "game", "total": len(keep),
+                           "items": [v.sel(x) for x in keep[:per_stat]]})
+        return {"date": d, "edition": edition_ref(v.latest), "policy": RISK_POLICY["version"],
+                "min_prob": RISK_POLICY["top_picks"]["min_prob"], "boards": boards,
+                "notes": ["Same rules as top picks: qualified, main line only, model estimate at or above the floor, best value "
+                          "over the price first. Not capped at five per game.",
+                          "A model estimate is not an observed hit rate. Paper research only; nothing here is a wagering recommendation."]}
+
+
 CATS = {"double": ("engine", "DOUBLE"), "triple": ("engine", "TRIPLE"), "quad": ("engine", "QUAD"),
         "five": ("engine", "FIVE"), "six": ("engine", "SIX"), "sgp": ("structure", "SGP"), "cross": ("structure", "CROSS")}
 
