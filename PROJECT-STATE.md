@@ -67,3 +67,6 @@ too). Remaining weaknesses and the unverified list are in `docs/design/aesthetic
 
 ## 2026-11-29: 0.8.2
 Top picks by stat and Top picks live IMPLEMENTED, TESTED on fixtures (backend and browser smoke). Kalshi load fix TESTED (171 backend, smoke 3697/0, 6.3 s to 0.7 s on a synthetic 345k-observation slate). Server M timing NOT VERIFIED until deployed.
+
+## 2026-11-29: 0.9.0 Parlay Pro, owner approved
+Parlay Builder `/parlay-builder`, market observations (Kalshi mirror, DraftKings via ESPN public data), six scanners, saved slips, separate Top One / Top Two tracking. TESTED: backend 205 passed; browser smoke 3858 passed, 0 failed; checked on the real 2026-11-29 slate in the development database (10 games, about 11,400 DraftKings listings, 131 of 131 players matched). NOT VERIFIED: Server M timing and memory with about twice the selections per edition; FanDuel (no key); Fanatics (no free source).

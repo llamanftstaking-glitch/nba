@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 — 2026-11-29 (IN PROGRESS: Parlay Pro backend; frontend built separately)
+## 0.9.0 — 2026-11-29 (Parlay Pro: Parlay Builder, free DraftKings via ESPN, scanners; owner approved)
 * Owner: free market sources only ("there has to be a way we do this for free"; D-042).
 * New append-only `market_observations` (migration 0009, immutability trigger): one normalised row per side of each
   listed market with provider, book, contract (over_under | milestone | yes_no | spread | moneyline), side, threshold,
