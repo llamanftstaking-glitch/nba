@@ -56,7 +56,9 @@ def test_top_picks_use_main_lines_and_rank_best_value_first(monkeypatch):
     from types import SimpleNamespace as NS
 
     from gizer import research as R
-    assert '"top_picks": {"min_prob": 0.55, "max_per_game": 5, "main_line_only": True}' in inspect.getsource(R)
+    src = inspect.getsource(R)
+    assert '"top_picks": {"min_prob": 0.55, "max_per_game": 5, "main_line_only": True,' in src
+    assert '"min_usage_l10": 20.0, "min_usage_games": 5}' in src
     monkeypatch.setitem(R.RISK_POLICY["top_picks"], "min_prob", 0.55)
 
     def sel(prob, low, be, cls="standard", ev=90, main=True):
@@ -75,6 +77,27 @@ def test_top_picks_use_main_lines_and_rank_best_value_first(monkeypatch):
     assert ranked == [value, small, thin_fav]                                                    # best value first
     assert R.RISK_POLICY["standard"]["min_edge_low"] == 0.0 and R.RISK_POLICY["max_plausible_edge"] == 0.10   # other gates untouched
     assert R.RISK_POLICY["qualifying_price_band"] == [0.15, 0.85]
+
+
+def test_player_top_picks_need_a_high_usage_player(monkeypatch):
+    """Owner decision D-043 (risk policy 1.4): a player selection is a top pick only when the player's usage rate
+    averages at least 20% over his last 10 appearances, measured on at least 5 games. Game markets are unaffected;
+    a missing usage rate never passes."""
+    from types import SimpleNamespace as NS
+
+    from gizer import research as R
+    assert R.RISK_POLICY["version"] == "gizer-risk-1.4"
+    monkeypatch.setitem(R.RISK_POLICY["top_picks"], "min_prob", 0.55)
+    monkeypatch.setitem(R.RISK_POLICY["top_picks"], "min_usage_l10", 20.0)
+
+    def sel(usage, n=10, subject="player"):
+        return NS(prob=0.62, prob_low=0.60, breakeven=0.52, classification="standard", evidence_score=80, subject_type=subject,
+                  evidence={"main_line": True, "context": {"usage_l10": usage, "usage_n": n}})
+    star, starter, role, unknown, thin = sel(31.0), sel(20.0), sel(14.5), sel(None, 0), sel(26.0, n=3)
+    game = NS(prob=0.62, prob_low=0.60, breakeven=0.52, classification="standard", evidence_score=80, subject_type="team",
+              evidence={"main_line": True})
+    assert [R.top_pick_eligible(x) for x in (star, starter, role, unknown, thin, game)] == [True, True, False, False, False, True]
+    assert R.RISK_POLICY["standard"]["min_edge_low"] == 0.0 and R.RISK_POLICY["top_picks"]["min_prob"] == 0.55  # nothing else moved
 
 
 def test_main_line_is_the_ladder_rung_priced_closest_to_even():

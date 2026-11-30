@@ -1,4 +1,4 @@
-# Risk Policy — `gizer-risk-1.3`
+# Risk Policy — `gizer-risk-1.4`
 
 The policy is the constant `RISK_POLICY` in `apps/api/gizer/research.py`, applied by `guard()` (Agent 16,
 "GIZER GUARD"). It is version-controlled; there is no runtime switch, API or prompt that changes it.
@@ -116,3 +116,18 @@ in the codebase, and adding any of them requires explicit owner approval and a c
   break-even band, freshness, candidate models research-only.
 * Effect measured on the 2026-11-27 pregame edition (v23) in production: 261 qualified main-line selections
   (139 under, 122 over), 148 at ≥ 55%. Forward hit rate under 1.3 NOT VERIFIED.
+
+## 1.4 — high-usage players only (owner decision D-043, 2026-11-30; adds to 1.3)
+* Owner: "we need to see players that have high usage. This way they are more likely to have a chance to hit the leg."
+* A player selection can be a top pick only when the player's usage rate averaged **at least 20%** over his last 10
+  appearances, measured on at least 5 games (`top_picks.min_usage_l10`, `min_usage_games`). A missing usage rate never
+  passes. Game markets (spread, total, moneyline) are not affected.
+* Usage rate is the share of team possessions a player uses while on the floor, as published per game by the box-score
+  provider (league median this season about 19%; top fifth about 25%). It is stored with each selection's evidence
+  (`context.usage_l10`, `usage_n`).
+* It applies everywhere top picks are used: the ranked list (five per game), Top Picks by stat, the Top One / Top Two
+  scanners, combinations and automatic paper tickets. Other lines are still evaluated and kept with their classification.
+* Nothing else changed: 55% floor, main lines only, best value first, evidence, margin, plausible-edge, price-band and
+  freshness gates.
+* Not shown by this change: that high-usage picks hit more often. That needs the forward paper record; the 2026-11-30
+  slate had 210 eligible player lines under 1.3 and 110 under 1.4 (81 at 22%, 52 at 25%).

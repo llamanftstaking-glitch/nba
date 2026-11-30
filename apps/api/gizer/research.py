@@ -28,12 +28,15 @@ FORBIDDEN_PHRASES = ("guaranteed", "free money", "risk-free", "risk free", "cann
 
 # Version-controlled risk policy. Changing it requires a commit; no agent or LLM can alter it at runtime.
 RISK_POLICY = {
-    "version": "gizer-risk-1.3",
+    "version": "gizer-risk-1.4",
     # Owner decision D-041 (supersedes the ordering and floor of D-037): the ranked "top picks" (and everything built
     # from them: combinations, automatic paper tickets) use only each player's main line for a stat (the listed
     # threshold priced closest to even, the way a sportsbook shows one O/U line), need at least this model
     # probability, and are ordered by margin over the price at the conservative end of the interval.
-    "top_picks": {"min_prob": 0.55, "max_per_game": 5, "main_line_only": True},
+    "top_picks": {"min_prob": 0.55, "max_per_game": 5, "main_line_only": True,
+                  # Owner decision D-043 (1.4): player top picks only for high-usage players: average usage rate over
+                  # the last 10 appearances at or above this, measured on at least `min_usage_games` games.
+                  "min_usage_l10": 20.0, "min_usage_games": 5},
     "qualifying_price_band": [0.15, 0.85],  # break-even outside this band cannot rise above watchlist
     "max_quote_age_hours": 12, "fresh_quote_hours": 3,
     "max_injury_age_hours": 8, "max_box_staleness_days": 3,
@@ -455,7 +458,9 @@ def evaluate_game(ctx: SlateContext, g: Game, edition_key: str) -> dict:
             if pid not in ctx.hist_cache:
                 ctx.hist_cache[pid] = player_frame(s, pid, before=ctx.date)
             hist = quick_averages(ctx.hist_cache[pid], stat, ctx.date)
+            us = ctx.hist_cache[pid]["usage"].tail(10).dropna() if "usage" in ctx.hist_cache[pid] else []
             context = {**{k: hist[k] for k in ("l5", "l10", "l20", "season_avg")},
+                       "usage_l10": round(float(us.mean()), 1) if len(us) else None, "usage_n": int(len(us)),
                        "proj_min": float(pp[2].proj_min) if pp else None,
                        **ctx.lineup_of(g.id, pp[3].id if pp else (pl.team_id if pl else None), pid)}
             if context["lineup_status"] == "projected":
@@ -503,10 +508,23 @@ def is_main_line(sel) -> bool:
     return bool(ev.get("main_line"))
 
 
+def usage_ok(sel) -> bool:
+    """1.4 (D-043): a player selection needs a high-usage player; game markets are not affected. Missing usage
+    data never passes (abstain rather than assume)."""
+    if getattr(sel, "subject_type", None) != "player":
+        return True
+    P = RISK_POLICY["top_picks"]
+    if P.get("min_usage_l10") is None:   # only the synthetic test league switches the rule off (conftest)
+        return True
+    c = ((getattr(sel, "evidence", None) or {}).get("context") or {})
+    u, n = c.get("usage_l10"), c.get("usage_n") or 0
+    return u is not None and n >= P["min_usage_games"] and u >= P["min_usage_l10"]
+
+
 def top_pick_eligible(sel: Selection) -> bool:
     P = RISK_POLICY["top_picks"]
     return (sel.classification in QUALIFIED and sel.prob is not None and sel.prob >= P["min_prob"]
-            and (not P.get("main_line_only") or is_main_line(sel)))
+            and (not P.get("main_line_only") or is_main_line(sel)) and usage_ok(sel))
 
 
 def mark_main_lines(sels: list) -> None:

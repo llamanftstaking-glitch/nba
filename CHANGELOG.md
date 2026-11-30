@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.1 — 2026-11-30 (risk policy 1.4: high-usage players in top picks)
+* Owner directive: top picks should be players with high usage. A player pick now needs a last-10 average usage rate of
+  at least 20% (5+ games measured); game markets unaffected; everything else in 1.3 unchanged (D-043).
+* Each selection's evidence now records `usage_l10` and `usage_n`.
+* 2026-11-30 slate (development database): eligible player lines 210 → 110; the points board now starts with Brandon
+  Miller, Coby White, Ajay Mitchell, Darius Acuff Jr., Mikel Brown Jr. and Jayson Tatum (usage 25–33%).
+
 ## 0.9.0 — 2026-11-29 (Parlay Pro: Parlay Builder, free DraftKings via ESPN, scanners; owner approved)
 * Owner: free market sources only ("there has to be a way we do this for free"; D-042).
 * New append-only `market_observations` (migration 0009, immutability trigger): one normalised row per side of each

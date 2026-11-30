@@ -31,9 +31,12 @@ def _synthetic_league_top_pick_floor():
     tested explicitly in test_governance.py and test_statistical.py."""
     from gizer import research as R
     old = R.RISK_POLICY["top_picks"]["min_prob"]
+    old_u = R.RISK_POLICY["top_picks"]["min_usage_l10"]
     R.RISK_POLICY["top_picks"]["min_prob"] = 0.5
+    R.RISK_POLICY["top_picks"]["min_usage_l10"] = None   # synthetic boxes carry no usage rate; 1.4 is tested in test_governance
     yield
     R.RISK_POLICY["top_picks"]["min_prob"] = old
+    R.RISK_POLICY["top_picks"]["min_usage_l10"] = old_u
 
 
 def pname(pid: int) -> str:
