@@ -557,6 +557,32 @@ def t_evaluate_research_slip(a: SlipArg, ctx):
     return out
 
 
+class ProcessCheckArg(Args):
+    kind: Literal["props", "moneyline"] = Field(description="props for player-prop slips, moneyline for moneyline slips.")
+    legs: list[SlipLegArg] = Field(min_length=1, max_length=12, description="Each leg: exactly one of selection_id or market_observation_id.")
+    slip_size: int | None = Field(None, ge=1, le=12, description="Slip size the floors are judged for (default: number of legs).")
+    other_slip_ids: list[int] = Field(default_factory=list, max_length=20, description="Saved research slip ids to check for player/game overlap.")
+
+
+def t_run_process_check(a: ProcessCheckArg, ctx):
+    from .api_process import ProcessCheckBody, run_check
+    try:
+        body = ProcessCheckBody(kind=a.kind, legs=[leg.model_dump(exclude_none=True) for leg in a.legs], slip_size=a.slip_size,
+                                other_slip_ids=a.other_slip_ids)
+    except ValidationError as e:
+        raise ToolError("each leg needs exactly one of selection_id or market_observation_id") from e
+    out = run_check(body, ctx.get("owner"))
+    out["note"] = ("Read-only: the owner's process checked against stored data; nothing is saved. A flag or fail changes no "
+                   "probability and blocks nothing. Stake and bankroll are not taken by this tool.")
+    return out
+
+
+def t_owner_slip_summary(a: NoArgs, ctx):
+    from .process import owner_slip_summary
+    with session_scope() as s:
+        return owner_slip_summary(s, ctx.get("owner"))
+
+
 def t_research_lab(a: NoArgs, ctx):
     from .api import research_lab
     return research_lab()
@@ -949,6 +975,8 @@ TOOLS: list[Tool] = [
     _t("compare_market_observations", "Comparing sources", "Per source for one game and player statistic (or spread/total/moneyline): latest listed lines, observation history, threshold changes, rules text and what is missing. No combined price.", CompareArg, t_compare_market_observations, "parlay"),
     _t("get_scanner_results", "Reading scanner results", "Latest stored run of one research scanner (master_leg, top_one, top_two, market_coverage, availability, validation) for a date, with the reason for each record or abstention and validation status.", ScannerArg, t_scanner_results, "parlay"),
     _t("evaluate_research_slip", "Evaluating the research slip", "Read-only evaluation of 1 to 6 legs (selection ids or market observation ids): which legs resolve to evaluated selections, shared dependencies, and a joint probability only when every leg has a validated model probability. Nothing is saved; combined price is always unavailable.", SlipArg, t_evaluate_research_slip, "parlay"),
+    _t("run_process_check", "Running the owner's process check", "Read-only: the owner's written slip process (props: last-20 hit rate, home/away split, league rank, opponent defence, minutes, blowout risk, team momentum with key players, price floor for the slip size, Kalshi order book and fee, thin legs, news, lineup confirmation; slip: leg count, one leg per game, one player per slip, overlap with other slips; moneyline: streaks, mismatch, both-hot/coin-flip, model vs momentum, venue records, key players) for 1 to 12 legs by selection or market observation id. Every step is pass, flag, fail, not_available, not_supported or info with its numbers. Nothing is saved; no probability is computed or changed.", ProcessCheckArg, t_run_process_check, "parlay"),
+    _t("get_owner_slip_summary", "Reading the owner's slip record", "The owner's own logged slips (placed elsewhere, not GIZER picks), settled from final box scores, in batches of 20 with slip and leg hit rates; says 'not enough slips yet' under 20. Never part of model performance statistics.", NoArgs, t_owner_slip_summary, "parlay"),
     _t("get_correlation_research", "Loading research lab", "Research lab: findings, experiments and estimated correlation pairs with sample sizes.", NoArgs, t_research_lab, "quant"),
     _t("get_research_edition", "Loading research edition", "A published edition (latest for a date by default) with counts and change list.", EditionArg, t_edition, "quant"),
     _t("get_model_error_history", "Loading backtests", "Backtest runs and forecast-error metrics per model.", NoArgs, t_backtests, "learning"),

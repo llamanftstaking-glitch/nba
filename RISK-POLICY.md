@@ -1,4 +1,4 @@
-# Risk Policy — `gizer-risk-1.4`
+# Risk Policy — `gizer-risk-1.5`
 
 The policy is the constant `RISK_POLICY` in `apps/api/gizer/research.py`, applied by `guard()` (Agent 16,
 "GIZER GUARD"). It is version-controlled; there is no runtime switch, API or prompt that changes it.
@@ -131,3 +131,21 @@ in the codebase, and adding any of them requires explicit owner approval and a c
   freshness gates.
 * Not shown by this change: that high-usage picks hit more often. That needs the forward paper record; the 2026-11-30
   slate had 210 eligible player lines under 1.3 and 110 under 1.4 (81 at 22%, 52 at 25%).
+
+## 1.5 — thin legs out of top picks; slip tiers (owner decision D-044, 2026-12-05; adds to 1.4)
+* Owner: "Do both" — apply process step 13 (skip thin legs) to Top Picks, and step 9 (slip price floors) as tiers.
+* **Thin legs are never top picks**: an over on steals or three-pointers made with a line below 1 (1+ steals, 1+ threes;
+  `top_picks.thin_legs`). One event decides such a leg. Applied in `research.top_pick_eligible`, so it covers the ranked
+  list, Top Picks by stat, the Top One / Top Two scanners, combinations and automatic paper tickets. Other lines (an under
+  0.5, an over 1.5) are unaffected; thin legs are still evaluated and stored with their classification.
+* **Slip tiers, not a top-pick floor.** Each selection carries `slip_tiers`:
+  * `legs_3_4` — usable in a 3–4 leg slip under the owner's rule: model probability ≥ 80%, or 78–79.9% when **backed**;
+  * `legs_6` — usable in a 6-leg slip: model probability ≥ 90%.
+  * **Backed** = the interval's low end ≥ break-even + 5 points, evidence score ≥ 80 and at least 20 prior games
+    (`slip_tiers.backed`). A missing value never passes.
+  * `/selections` and `/picks/by-stat` accept `slip_ready=3` or `slip_ready=6`.
+* Why not a floor: a hard 80% floor would leave Top Picks empty on most days (the floor is 55%; favourite-priced main lines
+  rarely reach 80% while passing the 10-point plausible-edge gate). The owner applies the floors when building a slip,
+  so they are shown there (tiers, filters and process-check step 9).
+* Nothing else changed: 55% floor, main lines, best value first, usage ≥ 20%, evidence, margin, plausible-edge,
+  price-band and freshness gates.

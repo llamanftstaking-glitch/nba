@@ -263,7 +263,7 @@ def test_draftkings_ladder_is_evaluated_like_kalshi_with_one_main_line(app):
         assert mains and all(len(v) == 1 for v in mains.values())
         assert all(x.evidence.get("contract") for x in dk)                      # provider market id kept for audit
         assert not [x for x in dk if x.subject_id == ST["pa"] and x.market == "player_reb"]
-    assert R.RISK_POLICY["version"] == "gizer-risk-1.4"                         # DraftKings ingestion changed no risk rule (1.4 is D-043)
+    assert R.RISK_POLICY["version"] == "gizer-risk-1.5"                         # DraftKings ingestion changed no risk rule (1.5 is D-044)
 
 
 # ---------------------------------------------------------------- endpoints

@@ -17,7 +17,7 @@ from .config import ET, get_settings
 from .db import (AgentExecution, Combo, Edition, Game, Heartbeat, InjurySnapshot, ModelEvaluation, ModelVersion,
                  OddsSnapshot, PaperSettlement, PaperTicket, Player, PlayerBox, Prediction, ResearchEvent, ResearchFinding, Selection, Team, get_setting, session_scope, set_setting, utcnow)
 from .ledger import ALL_ENGINES, LedgerError, create_ticket, exposure_report, results_report, summarize
-from .research import (ENGINES, MARKET_STAT, QUALIFIED, RISK_POLICY, evaluate_combo, leg_summary)
+from .research import (ENGINES, MARKET_STAT, QUALIFIED, RISK_POLICY, evaluate_combo, leg_summary, slip_tiers)
 from .providers import season_for_date
 from .security import (COOKIE, SECURITY_HEADERS, ApiError, Principal, RateLimiter, audit, client_ip, current_user,
                        login, logout, require_owner)
@@ -201,7 +201,7 @@ class View:
                              "opposing": ev.get("opposing", [])},
                 "classification": "invalidated" if x.id in self.inv_sel else x.classification,
                 "rejection_reasons": x.rejection_reasons or [], "rank_in_game": x.rank_in_game,
-                "main_line": ev.get("main_line"),
+                "main_line": ev.get("main_line"), "slip_tiers": slip_tiers(x),
                 "model": {"id": m.id, "name": m.name, "version": m.version, "status": m.status} if m else None,
                 "verified_at": x.verified_at, "invalidated": x.id in self.inv_sel,
                 "invalidation_reason": self.inv_sel.get(x.id),
@@ -597,7 +597,8 @@ def game_detail(game_id: str):
 @api.get("/selections")
 def selections(date: str | None = None, classification: str | None = None, market: str | None = None,
                game_id: str | None = None, ranked: bool | None = None, q: str | None = None,
-               limit: int = Query(200, ge=1, le=1000), offset: int = Query(0, ge=0)):
+               limit: int = Query(200, ge=1, le=1000), offset: int = Query(0, ge=0),
+               slip_ready: int | None = None):
     d = _date(date)
     with session_scope() as s:
         v = View(s, d)
@@ -622,6 +623,9 @@ def selections(date: str | None = None, classification: str | None = None, marke
         if q:
             ql = q.lower()[:60]
             rows = [x for x in rows if ql in (x.subject_name or "").lower() or ql in (x.evidence.get("market_label") or "").lower()]
+        if slip_ready is not None:
+            tier = _slip_tier_key(slip_ready)
+            rows = [x for x in rows if slip_tiers(x)[tier]]
         order = {"high_confidence": 0, "standard": 1, "watchlist": 2, "stale": 3, "insufficient_evidence": 4, "rejected": 5}
         rows.sort(key=lambda x: (9 if x.id in v.inv_sel else order.get(x.classification, 8), x.rank_in_game is None,
                                  x.game_id, x.rank_in_game or 99, -(x.edge if x.edge is not None else -9)))
@@ -634,20 +638,29 @@ BOARD_MARKETS = ("player_pts", "player_reb", "player_ast", "player_fg3m", "playe
 BOARD_LABEL = {"spread": "Spread", "moneyline": "Moneyline", "total": "Game total"}
 
 
+def _slip_tier_key(slip_ready: int) -> str:
+    if slip_ready not in (3, 6):
+        raise ApiError(422, "invalid_request", "slip_ready must be 3 (3-4 leg slips: 80%+) or 6 (6-leg slips: 90%+).")
+    return "legs_3_4" if slip_ready == 3 else "legs_6"
+
+
 @api.get("/picks/by-stat")
-def picks_by_stat(date: str | None = None, per_stat: int = Query(10, ge=1, le=50)):
+def picks_by_stat(date: str | None = None, per_stat: int = Query(10, ge=1, le=50),
+                  slip_ready: int | None = None):
     """Qualified main-line picks grouped by stat, for building parlays one prop type at a time.
 
     Same eligibility as top picks (risk policy: qualified, main line, model probability at or above the top-pick
     floor, not invalidated) and the same order; one side per player (or game) per stat. Unlike the top-picks list it
     is not capped at five per game, so every stat has its own ranking."""
     from .research import STAT_NAME, _rank_key, top_pick_eligible
+    tier = _slip_tier_key(slip_ready) if slip_ready is not None else None
     d = _date(date)
     with session_scope() as s:
         v = View(s, d)
         groups: dict[str, list] = {}
         for x in v.selections():
-            if x.market in BOARD_MARKETS and x.id not in v.inv_sel and top_pick_eligible(x):
+            if (x.market in BOARD_MARKETS and x.id not in v.inv_sel and top_pick_eligible(x)
+                    and (tier is None or slip_tiers(x)[tier])):
                 groups.setdefault(x.market, []).append(x)
         boards = []
         for m in BOARD_MARKETS:
@@ -663,7 +676,7 @@ def picks_by_stat(date: str | None = None, per_stat: int = Query(10, ge=1, le=50
                            "kind": "player" if m in MARKET_STAT else "game", "total": len(keep),
                            "items": [v.sel(x) for x in keep[:per_stat]]})
         return {"date": d, "edition": edition_ref(v.latest), "policy": RISK_POLICY["version"],
-                "min_prob": RISK_POLICY["top_picks"]["min_prob"], "boards": boards,
+                "min_prob": RISK_POLICY["top_picks"]["min_prob"], "boards": boards, "slip_ready": slip_ready,
                 "notes": ["Same rules as top picks: qualified, main line only, model estimate at or above the floor, best value "
                           "over the price first. Not capped at five per game.",
                           "A model estimate is not an observed hit rate. Paper research only; nothing here is a wagering recommendation."]}
@@ -1145,6 +1158,7 @@ from . import api_jarvis  # noqa: E402,F401  (JARVIS assistant, memory, briefing
 from . import api_live  # noqa: E402,F401  (GIZER LIVE: scoreboard, game centre, watchlist, research tracker)
 from . import api_cortex  # noqa: E402,F401  (GIZER CORTEX: knowledge library, profiles, benchmark)
 from . import api_parlay  # noqa: E402,F401  (Parlay Pro: market observations, slips, scanners)
+from . import api_process  # noqa: E402,F401  (owner process checks and the owner's real-slip log)
 
 app.include_router(pub)
 app.include_router(api)

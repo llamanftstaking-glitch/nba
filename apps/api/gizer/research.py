@@ -28,7 +28,7 @@ FORBIDDEN_PHRASES = ("guaranteed", "free money", "risk-free", "risk free", "cann
 
 # Version-controlled risk policy. Changing it requires a commit; no agent or LLM can alter it at runtime.
 RISK_POLICY = {
-    "version": "gizer-risk-1.4",
+    "version": "gizer-risk-1.5",
     # Owner decision D-041 (supersedes the ordering and floor of D-037): the ranked "top picks" (and everything built
     # from them: combinations, automatic paper tickets) use only each player's main line for a stat (the listed
     # threshold priced closest to even, the way a sportsbook shows one O/U line), need at least this model
@@ -36,7 +36,13 @@ RISK_POLICY = {
     "top_picks": {"min_prob": 0.55, "max_per_game": 5, "main_line_only": True,
                   # Owner decision D-043 (1.4): player top picks only for high-usage players: average usage rate over
                   # the last 10 appearances at or above this, measured on at least `min_usage_games` games.
-                  "min_usage_l10": 20.0, "min_usage_games": 5},
+                  "min_usage_l10": 20.0, "min_usage_games": 5,
+                  # Owner decision D-044 (1.5): thin legs are never top picks: 1+ steals and 1+ threes (over a line below 1).
+                  "thin_legs": {"player_stl": 1.0, "player_fg3m": 1.0}},
+    # Owner decision D-044 (1.5): slip-size price floors are tiers shown on each selection, NOT a top-pick floor (a hard
+    # 80% floor would leave Top Picks empty most days). "Backed" = interval low >= break-even + margin, evidence and sample.
+    "slip_tiers": {"legs_3_4": 0.80, "legs_3_4_backed": 0.78, "legs_6": 0.90,
+                   "backed": {"min_low_margin": 0.05, "min_evidence": 80, "min_sample": 20}},
     "qualifying_price_band": [0.15, 0.85],  # break-even outside this band cannot rise above watchlist
     "max_quote_age_hours": 12, "fresh_quote_hours": 3,
     "max_injury_age_hours": 8, "max_box_staleness_days": 3,
@@ -521,10 +527,38 @@ def usage_ok(sel) -> bool:
     return u is not None and n >= P["min_usage_games"] and u >= P["min_usage_l10"]
 
 
+def is_thin_leg(sel) -> bool:
+    """1.5 (D-044): an over on 1+ steals or 1+ threes (line below 1) is a thin leg: one event decides it."""
+    lim = RISK_POLICY["top_picks"].get("thin_legs") or {}
+    m, line = getattr(sel, "market", None), getattr(sel, "line", None)
+    return m in lim and getattr(sel, "side", None) == "over" and line is not None and line < lim[m]
+
+
+def is_backed(sel) -> bool:
+    """1.5 (D-044) "clearly backed": the conservative end of the model interval is at least 5 points above break-even,
+    evidence score >= 80 and at least 20 prior games. Missing values never pass."""
+    b = RISK_POLICY["slip_tiers"]["backed"]
+    low, be = getattr(sel, "prob_low", None), getattr(sel, "breakeven", None)
+    ev, n = getattr(sel, "evidence_score", None), getattr(sel, "sample_size", None)
+    return (low is not None and be is not None and low >= be + b["min_low_margin"] and ev is not None
+            and ev >= b["min_evidence"] and n is not None and n >= b["min_sample"])
+
+
+def slip_tiers(sel) -> dict:
+    """1.5 (D-044) slip-size floors as tiers (never a top-pick floor): 3-4 leg slips need every leg at 80%+ (78-79.9% only
+    when backed); 6-leg slips need 90%+. Judged on the stored model probability only; a missing probability is no tier."""
+    T = RISK_POLICY["slip_tiers"]
+    p = getattr(sel, "prob", None)
+    if p is None:
+        return {"legs_3_4": False, "legs_6": False}
+    return {"legs_3_4": bool(p >= T["legs_3_4"] or (T["legs_3_4_backed"] <= p < T["legs_3_4"] and is_backed(sel))),
+            "legs_6": bool(p >= T["legs_6"])}
+
+
 def top_pick_eligible(sel: Selection) -> bool:
     P = RISK_POLICY["top_picks"]
     return (sel.classification in QUALIFIED and sel.prob is not None and sel.prob >= P["min_prob"]
-            and (not P.get("main_line_only") or is_main_line(sel)) and usage_ok(sel))
+            and (not P.get("main_line_only") or is_main_line(sel)) and usage_ok(sel) and not is_thin_leg(sel))
 
 
 def mark_main_lines(sels: list) -> None:

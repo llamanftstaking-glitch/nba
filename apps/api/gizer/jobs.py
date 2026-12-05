@@ -434,17 +434,30 @@ def job_settlement(args: dict, job_id=None) -> dict:
     out = {"dates": [], "data": data_out["data"]["quality"]}
 
     def settle():
+        from .db import OwnerSlip
+        from .process import settle_owner_slips
         tot = {"settled": 0, "unresolved": 0, "prediction_outcomes": 0}
         with session_scope() as s:
             open_dates = set(s.scalars(select(PaperTicket.game_date).where(
                 PaperTicket.game_date >= target - timedelta(days=7), PaperTicket.game_date <= target).distinct()))
+            owner_dates = set(s.scalars(select(OwnerSlip.game_date).where(
+                OwnerSlip.game_date >= target - timedelta(days=7), OwnerSlip.game_date <= target).distinct()))
         for dd in sorted(open_dates | {target}):
             r = settle_date(dd)
             out["dates"].append(r)
             for k in tot:
                 tot[k] += r.get(k, 0)
+        # the owner's own logged slips: graded with the same rules, written only to owner_slip_results (never paper stats)
+        own = {"settled": 0, "unresolved": 0, "unchanged": 0}
+        for dd in sorted(owner_dates):
+            with session_scope() as s:
+                r = settle_owner_slips(s, dd)
+            for k in own:
+                own[k] += r.get(k, 0)
+        tot["owner_slips_settled"] = own["settled"]
         return {"summary": f"settled {tot['settled']} paper tickets, {tot['unresolved']} unresolved, "
-                           f"{tot['prediction_outcomes']} prediction outcomes recorded", "data": tot}
+                           f"{tot['prediction_outcomes']} prediction outcomes recorded; owner slips settled {own['settled']}",
+                "data": tot}
     run_agent(17, settle, job_id)
     with session_scope() as s:
         has = s.scalar(select(func.count()).select_from(Edition).where(Edition.game_date == target))

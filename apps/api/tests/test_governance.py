@@ -58,7 +58,7 @@ def test_top_picks_use_main_lines_and_rank_best_value_first(monkeypatch):
     from gizer import research as R
     src = inspect.getsource(R)
     assert '"top_picks": {"min_prob": 0.55, "max_per_game": 5, "main_line_only": True,' in src
-    assert '"min_usage_l10": 20.0, "min_usage_games": 5}' in src
+    assert '"min_usage_l10": 20.0, "min_usage_games": 5,' in src
     monkeypatch.setitem(R.RISK_POLICY["top_picks"], "min_prob", 0.55)
 
     def sel(prob, low, be, cls="standard", ev=90, main=True):
@@ -86,7 +86,7 @@ def test_player_top_picks_need_a_high_usage_player(monkeypatch):
     from types import SimpleNamespace as NS
 
     from gizer import research as R
-    assert R.RISK_POLICY["version"] == "gizer-risk-1.4"
+    assert R.RISK_POLICY["version"] == "gizer-risk-1.5"           # 1.5 (D-044) adds thin legs; usage rule unchanged
     monkeypatch.setitem(R.RISK_POLICY["top_picks"], "min_prob", 0.55)
     monkeypatch.setitem(R.RISK_POLICY["top_picks"], "min_usage_l10", 20.0)
 
@@ -116,4 +116,21 @@ def test_main_line_is_the_ladder_rung_priced_closest_to_even():
     R.mark_main_lines(ladder + single + game)
     assert [x.line for x in ladder if x.evidence["main_line"]] == [2.5, 2.5]   # 0.41 is closest to 0.5
     assert all(x.evidence["main_line"] for x in single + game)
+
+
+def test_risk_policy_1_5_thin_legs_and_slip_tiers():
+    """Owner decision D-044 (risk policy 1.5): 1+ steals and 1+ threes overs are never top picks; slip-size floors are
+    tiers on each selection (3-4 legs 80%, 78-79% only when backed; 6 legs 90%), not a top-pick floor."""
+    import inspect
+
+    from gizer import research as R
+    src = inspect.getsource(R)
+    assert R.RISK_POLICY["version"] == "gizer-risk-1.5"
+    assert '"thin_legs": {"player_stl": 1.0, "player_fg3m": 1.0}}' in src
+    assert '"slip_tiers": {"legs_3_4": 0.80, "legs_3_4_backed": 0.78, "legs_6": 0.90,' in src
+    assert '"backed": {"min_low_margin": 0.05, "min_evidence": 80, "min_sample": 20}}' in src
+    assert "and not is_thin_leg(sel))" in inspect.getsource(R.top_pick_eligible)
+    assert R.RISK_POLICY["top_picks"]["min_prob"] in (0.5, 0.55)          # no hard 80% top-pick floor (conftest sets 0.5)
+    doc = read("RISK-POLICY.md")
+    assert "## 1.5" in doc and "D-044" in doc and "D-044" in read("docs/DECISIONS.md")
 

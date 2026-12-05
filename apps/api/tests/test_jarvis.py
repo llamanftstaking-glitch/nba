@@ -231,7 +231,7 @@ def test_every_read_tool_runs_against_stored_data(app, monkeypatch):
             "get_opponent_defensive_context": {"team_id": ST["teams"][0]},
             "search_basketball_knowledge": {"query": "shot clock"}, "get_basketball_concept": None,
             "compare_market_observations": {"game_id": "S0", "stat": "pts", "player_id": pid},
-            "get_scanner_results": {"scanner": "top_one"}, "evaluate_research_slip": None}
+            "get_scanner_results": {"scanner": "top_one"}, "evaluate_research_slip": None, "run_process_check": None}
     for t in T.TOOLS:
         f = t.args.model_fields
         a = args.get(t.name, {"game_id": "S0"} if "game_id" in f and f["game_id"].is_required() else
@@ -244,6 +244,9 @@ def test_every_read_tool_runs_against_stored_data(app, monkeypatch):
     with gdb.session_scope() as s:
         sid = s.scalar(select(gdb.Selection.id).order_by(gdb.Selection.id.desc()))
         cid = s.scalar(select(gdb.Combo.id).order_by(gdb.Combo.id.desc()))
+    for kind in ("props", "moneyline"):                                  # read-only process check on a stored selection
+        r = T.execute("run_process_check", {"kind": kind, "legs": [{"selection_id": sid}]}, {})
+        assert r["ok"], r["error"]
     audit = json.loads(T.execute("inspect_research_validation", {"kind": "selection", "record_id": sid}, {})["content"])
     assert {"classification_at_publication", "model", "invalidated", "quote_origin", "note"} <= set(audit)
     if cid:

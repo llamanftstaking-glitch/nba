@@ -656,6 +656,42 @@ class ScannerRecord(Base):
 
 PARLAY_TABLES = [MarketObservation, ParlaySlip, ScannerRun, ScannerRecord]
 
+
+# ---------------------------------------------------------------- owner process checks (0.10.0): the owner's real-slip log
+class OwnerSlip(Base):
+    """Append-only record of a slip the OWNER says they placed elsewhere (their own record, not a GIZER pick). GIZER never
+    places, funds or submits anything; stake and bankroll are recorded as typed, never computed or suggested. Never part
+    of model performance statistics."""
+    __tablename__ = "owner_slips"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    created_by: Mapped[str] = mapped_column(String(160), index=True)
+    created_at: Mapped[datetime] = _ts(default=utcnow, index=True)
+    kind: Mapped[str] = mapped_column(String(12))                          # props | moneyline | mixed
+    book: Mapped[str | None] = mapped_column(String(32))
+    stake: Mapped[float | None] = mapped_column(Float)                     # owner-typed, recorded only
+    bankroll: Mapped[float | None] = mapped_column(Float)                  # owner-typed, recorded only
+    price: Mapped[int | None] = mapped_column(Integer)                     # American odds of the whole slip as paid
+    game_date: Mapped[date | None] = mapped_column(Date, index=True)       # latest game date among the legs
+    legs: Mapped[list] = mapped_column(JS)  # [{label, player_id, game_id, market, side, line, price_paid, book, selection_id?}]
+    notes: Mapped[str | None] = mapped_column(Text)
+
+
+class OwnerSlipResult(Base):
+    """Append-only. `kind = settlement`: per-leg grading from final box scores (gizer-v1 rules, ledger.grade_leg); a
+    correction is a new row. `kind = takeaway`: the owner's written post-slip review. The latest row of each kind is current."""
+    __tablename__ = "owner_slip_results"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    slip_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    kind: Mapped[str] = mapped_column(String(12))                          # settlement | takeaway
+    result: Mapped[str | None] = mapped_column(String(12))                 # win | loss | push | void | unresolved
+    legs: Mapped[list] = mapped_column(JS, default=list)                   # [{label, result, actual, minutes, note}]
+    takeaway: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(String(160))
+    settled_at: Mapped[datetime] = _ts(default=utcnow, index=True)
+
+
+OWNER_SLIP_TABLES = [OwnerSlip, OwnerSlipResult]
+
 # Tables on which UPDATE and DELETE are rejected by database triggers.
 # ---------------------------------------------------------------- JARVIS (assistant, memory, AI budget)
 class AiBudgetPolicy(Base):
@@ -974,7 +1010,7 @@ IMMUTABLE_TABLES = [
     "injury_snapshots", "odds_snapshots", "predictions", "selections", "combos", "editions",
     "research_events", "paper_tickets", "paper_settlements", "prediction_outcomes", "audit_log",
     "model_evaluations", "raw_payloads", "lineup_snapshots", "kalshi_snapshots",
-    "market_observations", "scanner_runs", "scanner_records",
+    "market_observations", "scanner_runs", "scanner_records", "owner_slips", "owner_slip_results",
 ]
 
 IMMUTABILITY_SQL = """

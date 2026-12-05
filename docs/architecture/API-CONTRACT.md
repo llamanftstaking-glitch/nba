@@ -603,3 +603,20 @@ Shared contract with the frontend builder; field names as agreed, extensions add
 * `/performance/strategies` adds groups of `kind` `category` (`category_single|top_one|top_two|sgp|cross`) and `legs` (`legs_2..5`) with
   `effective_n, decided, distinct_selections, overlap_note`. Paper tickets carry `category`.
 
+
+## Owner process checks (0.10.0, D-044)
+Full rules: `docs/research/PROCESS-CHECKS.md`.
+* `POST /process/check` (any signed-in user, CSRF; read-only, READ ONLY transaction, writes nothing)
+  `{kind: "props"|"moneyline", legs: [{selection_id}|{market_observation_id}] (1-12), slip_size?, bankroll?, stake?,
+  other_slip_ids?, other_owner_slip_ids?}` → `{kind, slip_size, legs: [{leg_id, label, player_id, game_id, selection_id,
+  market_observation_id, market, side, line, book, game_label, model, model_note, checks: [{step, name, status, detail, data}]}],
+  slip_checks: [{step, name, status, detail, data}], summary: {pass, flag, fail, not_available, not_supported, info}, policy,
+  generated_at, injury_report_at, thresholds, notes}`. `status` ∈ pass | flag | fail | not_available | not_supported | info.
+* `POST /owner-slips` (owner) `{kind, book?, stake?, bankroll?, price?, legs: [{selection_id?|market_observation_id?|game_id+market+side,
+  label?, player_id?, line?, price_paid?, book?}], notes?}` → the slip (append-only; `label: "Your record, not a GIZER pick"`).
+* `GET /owner-slips?limit&offset` → `{items: [{id, created_at, kind, book, stake, bankroll, price, game_date, legs, notes, result,
+  settled_at, leg_results: [{label, result, actual, minutes, note}], takeaway, takeaway_at, label}], total, notes}`.
+* `POST /owner-slips/{id}/takeaway` (owner) `{text}` → `{slip_id, takeaway_id, takeaway, takeaway_at}` (appends).
+* `GET /owner-slips/summary` → `{batch_size: 20, logged, settled, open, enough, message, batches: [...], current, notes}`.
+* Risk policy 1.5: every selection dict has `slip_tiers: {legs_3_4, legs_6}`; `GET /selections` and `GET /picks/by-stat`
+  accept `slip_ready=3|6` (422 otherwise); `/picks/by-stat` echoes `slip_ready`.
