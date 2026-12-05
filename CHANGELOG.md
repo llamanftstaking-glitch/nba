@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.10.0 — in progress (owner process checks; risk policy 1.5) — branch `feature/process-check-api`
+* Owner decision D-044 ("Do both"). Risk policy `gizer-risk-1.5`: an over on 1+ steals or 1+ threes (line below 1) is a
+  thin leg and is never a top pick (ranked list, by-stat boards, Top One / Top Two, combinations, automatic paper tickets).
+  The owner's slip floors are tiers, not a top-pick floor: each selection has `slip_tiers` (`legs_3_4`: 80%+, or 78-79.9%
+  when backed = interval low ≥ break-even + 5 points, evidence ≥ 80, ≥ 20 games; `legs_6`: 90%+); `/selections` and
+  `/picks/by-stat` accept `slip_ready=3|6`. 2026-12-05 edition (development copy, 2 games): eligible lines 34 → 29, ranked
+  top picks unchanged at 10.
+* `POST /process/check`: the owner's written props and moneyline process, step by step, from stored data (last-20 hit rate,
+  venue split, league rank, opponent defence by team defensive rating, minutes band, blowout risk from the stored team
+  margin, momentum with key players, slip-size floor, Kalshi depth and estimated fee, thin legs, news, lineup confirmation;
+  slip: leg count, one leg per game via the dependency analysis, one player per slip, overlap with other slips, stake 1-3%;
+  moneyline: streaks, mismatch, both-hot / coin flip, model vs momentum ("owner override available", model number unchanged),
+  venue records, key players; live / halftime moneylines "not supported"). Runs in a READ ONLY transaction; writes nothing.
+  Rules: `docs/research/PROCESS-CHECKS.md`.
+* Owner real-slip log: append-only `owner_slips` / `owner_slip_results` (migration 0010, immutability triggers);
+  `POST /owner-slips`, `GET /owner-slips`, `POST /owner-slips/{id}/takeaway`, `GET /owner-slips/summary` (batches of 20;
+  "not enough slips yet" under 20). The settlement job grades them from final box scores with the paper ledger's rules.
+  Never a paper ticket, never in model performance.
+* JARVIS: `run_process_check` and `get_owner_slip_summary` (read-only).
+* Tests: backend suite with `tests/test_process_check.py` (every check's paths, read-only transaction, thin legs, slip tiers,
+  owner-slip immutability, settlement, batching, auth). Frontend NOT built on this branch.
+
 ## 0.9.1 — 2026-11-30 (risk policy 1.4: high-usage players in top picks)
 * Owner directive: top picks should be players with high usage. A player pick now needs a last-10 average usage rate of
   at least 20% (5+ games measured); game markets unaffected; everything else in 1.3 unchanged (D-043).

@@ -1,6 +1,6 @@
 # Project state
 
-_Last updated: 2026-11-29, 0.9.0 in progress (Parlay Pro backend on `feature/parlay-pro-api`)._
+_Last updated: 2026-12-05, 0.10.0 in progress (owner process checks backend on `feature/process-check-api`)._
 
 ## Status
 | Area | Status |
@@ -31,6 +31,7 @@ _Last updated: 2026-11-29, 0.9.0 in progress (Parlay Pro backend on `feature/par
 | Parlay Pro backend (0.9.0, D-042): `market_observations` (Kalshi mirror, DraftKings via ESPN public data, Odds API on demand), parlay slate/board/research/compare/slip routes, saved slips, six scanners, tracking categories with effective n, five JARVIS read-only tools | IN PROGRESS on `feature/parlay-pro-api`: IMPLEMENTED, TESTED (backend 205). VERIFIED live on the development database: 10 games, 11,326 DraftKings listings, 6,371 milestone quotes, 905 unlabelled pairs never quoted, 131/131 athletes matched. NOT VERIFIED: Server M, frontend, forward results |
 | The Odds API adapter | NOT VERIFIED against the live service; since 0.9.0 fetched on demand per game only |
 | Parlay Builder frontend `/parlay-builder` (Parlay Pro, branch `feature/parlay-pro-web`) | IMPLEMENTED, TESTED against the e2e mock (FIXTURE data), whose shapes follow `feature/parlay-pro-api` (read from source). NOT VERIFIED against a running real backend. Notes on the real API in `docs/design/parlay-builder/README.md` |
+| Owner process checks + risk policy `gizer-risk-1.5` (0.10.0, D-044): `POST /process/check` (read-only), owner real-slip log (migration 0010, settlement, batches of 20), thin legs out of top picks, `slip_tiers` and `slip_ready`, two JARVIS tools | IN PROGRESS on `feature/process-check-api`: IMPLEMENTED, TESTED (full backend suite). Checked on a copy of the development database with the 2026-12-05 slate (2 games): process check on a 4-leg props slip and a 2-leg moneyline slip, eligible top-pick lines 34 → 29. NOT VERIFIED: frontend, Server M, forward results |
 | High-confidence tier | Empty by design until ≥200 settled forward paper records exist |
 
 ## Data held (development database; Server M starts empty)

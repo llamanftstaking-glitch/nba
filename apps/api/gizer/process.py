@@ -330,7 +330,7 @@ def step3_venue(cx: Ctx, leg: dict, g: Game) -> dict:
     data = {"venue": venue, "venue_n": vn, "venue_hits": vh, "venue_hit_rate": round(vr, 3), "venue_avg": _r(v[stat].mean()),
             "season_n": on, "season_hits": oh, "season_hit_rate": round(orr, 3), "season_avg": _r(cur[stat].mean()),
             "gap_threshold": TH["venue_gap"]}
-    txt = (f"Tonight is a {venue} game: {vh} of {vn} {venue} appearances this season cleared {line:g} ({_pct(vr)}, average "
+    txt = (f"Tonight is {'an away' if venue == 'away' else 'a home'} game: {vh} of {vn} {venue} appearances this season cleared {line:g} ({_pct(vr)}, average "
            f"{v[stat].mean():.1f}) versus {oh} of {on} overall ({_pct(orr)}, average {cur[stat].mean():.1f}).")
     if vr <= orr - TH["venue_gap"]:
         return check(3, name, "flag", txt + f" The {venue} split is weaker than overall form by 10 points or more.", data)

@@ -149,3 +149,8 @@ in the codebase, and adding any of them requires explicit owner approval and a c
   so they are shown there (tiers, filters and process-check step 9).
 * Nothing else changed: 55% floor, main lines, best value first, usage ≥ 20%, evidence, margin, plausible-edge,
   price-band and freshness gates.
+* Effect on the 2026-12-05 update edition (a copy of the development database; only 2 games on the slate): lines eligible
+  for top picks 34 under 1.4 → 29 under 1.5 (five 1+ steals overs removed: Daniss Jenkins and Isaiah Joe on two books each,
+  Jayson Tatum); the steals board went from 3 players to none; the ranked top five per game was unchanged (10 picks, none
+  was a thin leg). Slip tiers on that edition: 53 of 429 qualified lines reach `legs_3_4`, 2 reach `legs_6`; of the 10
+  ranked top picks, 1 reaches `legs_3_4` (80.2%) and none `legs_6`. Forward hit rate under 1.5 NOT VERIFIED.
