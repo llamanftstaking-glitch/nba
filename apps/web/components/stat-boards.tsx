@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { PickTile } from "@/components/pick-tile";
 import { ProbScaleKey } from "@/components/prob";
+import { SLIP_READY_EMPTY, slipReadyParam, type SlipReady } from "@/components/slip-ready";
 import { EmptyState, QueryView } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -13,14 +14,19 @@ import { fmtPct } from "@/lib/format";
  * Top picks one prop type at a time (points, rebounds, threes, steals…), so a parlay can be built from the best line
  * in each stat. Same eligibility and order as the top-picks list; not capped at five per game.
  */
-export function StatBoards({ date }: { date: string | undefined }) {
-  const q = useQuery({ queryKey: ["picks-by-stat", date ?? "today"], queryFn: () => api.picksByStat({ date, per_stat: 15 }) });
+export function StatBoards({ date, slipReady = "" }: { date: string | undefined; slipReady?: SlipReady }) {
+  const q = useQuery({ queryKey: ["picks-by-stat", date ?? "today", slipReady], queryFn: () => api.picksByStat({ date, per_stat: 15, slip_ready: slipReadyParam(slipReady) }), placeholderData: (prev) => prev });
   const [market, setMarket] = useState<string | null>(null);
   const boards = q.data?.boards ?? [];
   const firstWithPicks = boards.find((b) => b.total > 0)?.market ?? boards[0]?.market ?? null;
   useEffect(() => {
     if (market === null && firstWithPicks) setMarket(firstWithPicks);
   }, [market, firstWithPicks]);
+  // a filter can empty the chosen stat; move to the first stat that still has picks
+  const chosenTotal = boards.find((b) => b.market === market)?.total ?? 0;
+  useEffect(() => {
+    if (market !== null && chosenTotal === 0 && firstWithPicks) setMarket(firstWithPicks);
+  }, [market, chosenTotal, firstWithPicks]);
   const board = boards.find((b) => b.market === market) ?? null;
   return (
     <QueryView query={q} rows={6}>
@@ -51,9 +57,13 @@ export function StatBoards({ date }: { date: string | undefined }) {
               ))}
             </div>
             {board === null || board.items.length === 0 ? (
-              <EmptyState title={`No ${board?.label.toLowerCase() ?? "stat"} pick qualifies on this slate.`}>
-                A pick needs a qualified main line with a model estimate of at least {fmtPct(d.min_prob, 0)}. Zero is a valid outcome.
-              </EmptyState>
+              slipReady && !boards.some((b) => b.total > 0) ? (
+                <EmptyState title={SLIP_READY_EMPTY[slipReady]}>Most slates have none. Zero is a valid outcome; choose All to see every top pick.</EmptyState>
+              ) : (
+                <EmptyState title={`No ${board?.label.toLowerCase() ?? "stat"} pick qualifies on this slate.`}>
+                  A pick needs a qualified main line with a model estimate of at least {fmtPct(d.min_prob, 0)}. Zero is a valid outcome.
+                </EmptyState>
+              )
             ) : (
               <section aria-label={board.label}>
                 <div className="flex flex-wrap items-baseline justify-between gap-2 border-b-2 border-ink pb-1.5">

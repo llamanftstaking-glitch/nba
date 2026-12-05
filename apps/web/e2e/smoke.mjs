@@ -1792,6 +1792,8 @@ async function runViewport(browser, label, viewport) {
 
   await parlayFlow(page, label, errors, shot);
 
+  await processFlow(page, label, errors);
+
   // --- redirects ---
   for (const [from, to] of [["/today", "/"], ["/research", "/research/daily"], ["/props", "/player-props"]]) {
     await page.goto(`${BASE}${from}`);
@@ -2007,7 +2009,7 @@ async function parlayFlow(page, label, errors, shot) {
 
   // --- scanner tabs: counts, abstentions, zero results ---
   const view = (id) => page.click(`[role="tablist"][aria-label="Workspace"] [data-tab="${id}"]`);
-  check(`[${label}] parlay: workspace tabs with aria-controls, plus a link to the Research Builder`, (await page.locator('[role="tablist"][aria-label="Workspace"] [role="tab"]').evaluateAll((ts) => ts.map((t) => t.textContent).join("|") === "Game markets|All player research|Top one per game|Top two per game|Market comparison" && ts.every((t) => t.getAttribute("aria-controls") === "pp-view-panel"))) && (await page.locator('a[href^="/builder"]:visible').count()) >= 1);
+  check(`[${label}] parlay: workspace tabs with aria-controls, plus a link to the Research Builder`, (await page.locator('[role="tablist"][aria-label="Workspace"] [role="tab"]').evaluateAll((ts) => ts.map((t) => t.textContent).join("|") === "Game markets|All player research|Top one per game|Top two per game|Market comparison|My slips" && ts.every((t) => t.getAttribute("aria-controls") === "pp-view-panel"))) && (await page.locator('a[href^="/builder"]:visible').count()) >= 1);
   for (const [id, name] of [["master_leg", "All player research"], ["top_one", "Top one per game"], ["top_two", "Top two per game"]]) {
     await view(id);
     await page.locator(`${P("scanner-view")}[data-scanner="${id}"] ${P("scanner-summary")}`).waitFor({ timeout: 10000 }).catch(() => {});
@@ -2160,6 +2162,292 @@ async function parlayOnly(browser) {
   }
 }
 
+
+/** Switches the mock's extra FIXTURE picks that reach the slip floors (Slip-ready filter). */
+const mockProcess = (page, body) => page.evaluate((b) => fetch("/api/v1/__mock/process", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json", "X-CSRF-Token": "fixture-csrf-token" }, body: JSON.stringify(b) }).then((r) => r.json()), body);
+
+/** A thin FIXTURE leg (1+ steals, observation 49001) and the NYK moneyline, written straight into the stored slip. */
+const THIN_LEG = { key: "obs-49001", market_observation_id: 49001, selection_id: null, game_id: "FIX-G1", game_label: "DET @ ORL", player_id: 9001, player_name: "FIXTURE Player A", team_abbr: "DET", market: "player_stl", stat: "stl", book: "DraftKings", side: "over", line: 0.5, price_american: -340, observed_at: null };
+
+/** Owner process check in the Parlay Builder slip, "Log this slip", My slips, and the Slip-ready filter on Top Picks. */
+async function processFlow(page, label, errors) {
+  const isMobile = label === "mobile";
+  const before = errors.length;
+  const P = (s) => `[data-testid="${s}"]`;
+  const scope = isMobile ? P("slip-dialog") : P("pp-right");
+  const pc = `${scope} ${P("process-check")}`;
+  const bodies = [];
+  const onReq = (r) => { if (r.url().endsWith("/api/v1/process/check")) bodies.push(r.postData() ?? ""); };
+  page.on("request", onReq);
+  const openSlip = async () => {
+    if (!isMobile) return;
+    if ((await page.locator(P("slip-dialog")).count()) === 0) await page.click(P("slip-bar-open"));
+    await page.locator(P("slip-dialog")).waitFor({ timeout: 8000 }).catch(() => {});
+  };
+  const ready = () => page.waitForFunction((sel) => { const e = document.querySelector(sel); return e && e.getAttribute("data-pending") === "0" && e.querySelector('[data-testid="pc-summary"]'); }, pc, { timeout: 10000 }).catch(() => {});
+  const openLegs = () => page.locator(`${pc} ${P("pc-leg")} summary`).evaluateAll((ss) => ss.forEach((s) => { if (!s.parentElement.open) s.click(); }));
+  const step = (leg, n) => page.locator(`${pc} ${P("pc-leg")}[data-leg="${leg}"] ${P("pc-check")}[data-step="${n}"]`).first();
+
+  // --- a three-leg props slip from three games ---
+  await page.goto(`${BASE}/parlay-builder?game=FIX-G1`);
+  await settle(page);
+  await page.evaluate(() => { try { localStorage.removeItem("gizer.parlay.slip.v1"); localStorage.removeItem("gizer.parlay.process.v1"); } catch { /* ignore */ } });
+  await page.reload();
+  await settle(page);
+  const add = async (game, prefix) => {
+    await page.locator(`${P(isMobile ? "pp-game-strip" : "pp-game-list")} [data-game-id="${game}"]`).click();
+    await page.locator(`button[data-testid="pp-price"][aria-label^="${prefix}"]`).first().waitFor({ timeout: 10000 }).catch(() => {});
+    await page.locator(`button[data-testid="pp-price"][aria-label^="${prefix}"]`).first().click();
+    await page.waitForTimeout(250);
+  };
+  await add("FIX-G1", "Add FIXTURE Player A Over 24.5 PTS, DraftKings");
+  await add("FIX-G1", "Add FIXTURE Player B Under 8.5 REB, DraftKings");
+  await add("FIX-G2", "Add FIXTURE Player C Over 6.5 AST, DraftKings");
+  await openSlip();
+  await ready();
+  const panelText = await page.locator(pc).innerText().catch(() => "");
+  check(`[${label}] process: the slip shows a Process check panel for a props slip, with summary counts`, (await page.locator(pc).getAttribute("data-kind")) === "props" && /Checked as a player-props slip/.test(panelText) && /Fail[\s\S]*Flag[\s\S]*Pass[\s\S]*Not available/.test(await page.locator(`${pc} ${P("pc-summary")}`).innerText().catch(() => "")), panelText.replace(/\s+/g, " ").slice(0, 200));
+  check(`[${label}] process: three legs listed, each with a gist of its fails and flags`, (await page.locator(`${pc} ${P("pc-leg")}`).count()) === 3 && /flag/i.test(await page.locator(`${pc} ${P("pc-leg-gist")}`).first().innerText().catch(() => "")));
+  check(`[${label}] process: slip size follows the leg count (3 legs selected)`, await page.locator(`${pc} ${P("pc-size-3")}`).isChecked());
+  await openLegs();
+  const legText = await page.locator(`${pc} ${P("pc-leg")}[data-leg="1"]`).innerText().catch(() => "");
+  check(`[${label}] process: a leg lists its steps with a mark, the step number and the numbers`, (await page.locator(`${pc} ${P("pc-leg")}[data-leg="1"] ${P("pc-check")}`).count()) >= 10 && /Last 20 games/.test(legText) && /Past the line in \d+ of \d+ appearances/.test(legText) && (await page.locator(`${pc} ${P("pc-leg")}[data-leg="1"] ${P("pc-data")}`).count()) >= 5, legText.replace(/\s+/g, " ").slice(0, 240));
+  check(`[${label}] process: step 9 compares the model estimate with the 80% floor for 3 legs`, /below the 80% floor for a 3-leg slip/.test(await step(1, 9).innerText().catch(() => "")) && (await step(1, 9).getAttribute("data-status")) === "fail");
+  check(`[${label}] process: step 14 says the news feeds are not connected`, /not connected; latest injury report at \d{1,2}:\d{2} [AP]M ET/.test(await step(1, 14).innerText().catch(() => "")));
+
+  // --- slip size 6 updates step 9 ---
+  await page.locator(`${pc} label:has(${P("pc-size-6")})`).click();
+  await page.waitForFunction((sel) => /90% floor for a 6-leg slip/.test(document.querySelector(sel)?.textContent ?? ""), `${pc} [data-testid="pc-leg"][data-leg="1"] [data-step="9"]`, { timeout: 10000 }).catch(() => {});
+  check(`[${label}] process: choosing 6 legs re-runs the check and step 9 uses the 90% floor`, /below the 90% floor for a 6-leg slip/.test(await step(1, 9).innerText().catch(() => "")) && bodies.some((b) => /"slip_size":6/.test(b)));
+  await page.locator(`${pc} label:has(${P("pc-size-other")})`).click();
+  await page.fill(`${pc} ${P("pc-size-other-input")}`, "5");
+  await page.waitForFunction((sel) => /No floor is set for a 5-leg slip/.test(document.querySelector(sel)?.textContent ?? ""), `${pc} [data-testid="pc-leg"][data-leg="1"] [data-step="9"]`, { timeout: 10000 }).catch(() => {});
+  check(`[${label}] process: "Other" takes any size; a 5-leg slip has no floor (info)`, (await step(1, 9).getAttribute("data-status").catch(() => "")) === "info");
+
+  // --- bankroll and amount stay in this browser ---
+  await page.fill(`${pc} ${P("pc-bankroll")}`, "1000");
+  await page.fill(`${pc} ${P("pc-stake")}`, "20");
+  await page.locator(`${pc} ${P("pc-slip-checks")} [data-step="16"]`).waitFor({ timeout: 5000 }).catch(() => {});
+  const s16 = await page.locator(`${pc} ${P("pc-slip-checks")} [data-step="16"]`).innerText().catch(() => "");
+  const stored = await page.evaluate(() => { try { return localStorage.getItem("gizer.parlay.process.v1") ?? ""; } catch { return ""; } });
+  check(`[${label}] process: bankroll and amount give step 16 (2.0%, inside 1–3%), are kept in localStorage and never sent with the check`, /20 is 2\.0% of 1,000/.test(s16) && /inside/.test(s16) && /"bankroll":"1000"/.test(stored) && bodies.length > 0 && bodies.every((b) => !/bankroll|stake/.test(b)), `${s16.replace(/\s+/g, " ").slice(0, 120)} | ${stored} | ${bodies.length} requests`);
+
+  // --- a thin leg fails step 13; every status renders ---
+  await page.evaluate((leg) => { const cur = JSON.parse(localStorage.getItem("gizer.parlay.slip.v1") ?? "[]"); localStorage.setItem("gizer.parlay.slip.v1", JSON.stringify([...cur, leg])); localStorage.removeItem("gizer.parlay.process.v1"); }, THIN_LEG);
+  await page.reload();
+  await settle(page);
+  await openSlip();
+  await ready();
+  await openLegs();
+  check(`[${label}] process: four legs now; slip size follows (4 legs selected)`, (await page.locator(`${pc} ${P("pc-leg")}`).count()) === 4 && (await page.locator(`${pc} ${P("pc-size-4")}`).isChecked()));
+  check(`[${label}] process: the thin leg (1+ steals) shows Fail at step 13`, (await step(4, 13).getAttribute("data-status").catch(() => "")) === "fail" && /Thin leg: 1\+ steals/.test(await step(4, 13).innerText().catch(() => "")) && /Fail/.test(await step(4, 13).innerText().catch(() => "")));
+  const statuses = await page.locator(`${pc} ${P("pc-check")}`).evaluateAll((cs) => [...new Set(cs.map((c) => c.getAttribute("data-status")))].sort().join(","));
+  check(`[${label}] process: pass, flag, fail, not available and info all render with their words`, ["pass", "flag", "fail", "not_available", "info"].every((s) => statuses.includes(s)) && /Not available/.test(await page.locator(`${pc} [data-testid="pc-check"][data-status="not_available"]`).first().innerText().catch(() => "")), statuses);
+  check(`[${label}] process: slip checks flag two legs from one game and a player on two legs, and a player on another unsettled slip`, (await page.locator(`${pc} ${P("pc-slip-checks")} [data-status="fail"]`).count()) >= 1 && /share DET @ ORL/.test(await page.locator(`${pc} ${P("pc-slip-checks")}`).innerText().catch(() => "")) && /another of your unsettled slips/.test(await page.locator(`${pc} ${P("pc-slip-checks")}`).innerText().catch(() => "")));
+  check(`[${label}] process: a fail does not block: the price buttons stay enabled`, (await page.locator('button[data-testid="pp-price"]:disabled').count()) === 0 || (await page.locator('button[data-testid="pp-price"]:not([disabled])').count()) > 0);
+  const pt = await page.locator(pc).innerText().catch(() => "");
+  const badP = FORBIDDEN.find((re) => re.test(pt)) ?? (OUTCOME_WORDS.test(pt) ? OUTCOME_WORDS : null);
+  check(`[${label}] process: no outcome, forbidden or advice wording in the panel`, !badP && !/\b(place bet|bet slip|payout|to win|you should)\b/i.test(pt), badP ? `${badP} near "${pt.slice(Math.max(0, pt.search(badP) - 40), pt.search(badP) + 30).replace(/\s+/g, " ")}"` : "");
+  check(`[${label}] process: nothing in the panel below 13px`, (await page.locator(pc).evaluate((root) => { let m = 99; const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const n = w.currentNode; if (!n.textContent.trim() || !n.parentElement.getClientRects().length) continue; m = Math.min(m, parseFloat(getComputedStyle(n.parentElement).fontSize)); } return m; })) >= 13);
+  if (isMobile) {
+    const small = await page.locator(`${pc} button:visible, ${pc} summary:visible, ${pc} input:not([type="radio"]):visible, ${pc} label:has(input[type="radio"])`).evaluateAll((es) => es.filter((e) => e.getBoundingClientRect().height < 44).map((e) => e.textContent?.trim().slice(0, 30) || e.getAttribute("data-testid")));
+    check(`[mobile] process: controls in the panel are at least 44px tall`, small.length === 0, small.join(" | "));
+    for (const w of [320, 390, 430]) {
+      await page.setViewportSize({ width: w, height: 844 });
+      await page.waitForTimeout(300);
+      const wide = await page.locator(P("slip-dialog")).evaluate((d) => { const out = []; const W = d.getBoundingClientRect().right; for (const e of d.querySelectorAll("*")) { const r = e.getBoundingClientRect(); if (r.width && r.right > W + 1) out.push(`${e.tagName}.${String(e.className).slice(0, 40)}`); } return { sw: d.querySelector(".overflow-y-auto")?.scrollWidth ?? 0, cw: d.querySelector(".overflow-y-auto")?.clientWidth ?? 0, out: out.slice(0, 3) }; });
+      check(`[mobile] process: no horizontal overflow in the slip dialog at ${w}px`, wide.out.length === 0 && wide.sw <= wide.cw + 1, JSON.stringify(wide));
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+  } else {
+    const o = await overflow(page);
+    check(`[desktop] process: no horizontal page overflow with the panel`, !o, o ? JSON.stringify(o) : "");
+  }
+
+  // --- log this slip (owner) → My slips ---
+  await page.locator(`${pc} ${P("pc-log-open")}`).click();
+  const form = await page.locator(`${pc} ${P("pc-log-form")}`).innerText().catch(() => "");
+  check(`[${label}] process: "Log this slip" opens a form labelled as your record, not a GIZER pick, prefilled from the slip`, /Your record, not a GIZER pick/.test(form) && (await page.inputValue(`${pc} ${P("pc-log-book")}`)) === "DraftKings" && (await page.inputValue(`${pc} ${P("pc-log-bankroll")}`)) === "" && (await page.locator(`${pc} ${P("pc-log-form")} input[id^="pc-leg-price-"]`).count()) === 4);
+  await page.fill(`${pc} ${P("pc-log-price")}`, "600");
+  await page.fill(`${pc} ${P("pc-log-amount")}`, "20");
+  await page.fill(`${pc} ${P("pc-log-bankroll")}`, "1000");
+  const logResp = page.waitForResponse((r) => r.url().endsWith("/api/v1/owner-slips") && r.request().method() === "POST", { timeout: 10000 }).catch(() => null);
+  await page.click(`${pc} ${P("pc-log-submit")}`);
+  const lr = await logResp;
+  const logged = lr ? await lr.json().catch(() => null) : null;
+  await page.locator(`${pc} ${P("pc-log-ok")}`).waitFor({ timeout: 8000 }).catch(() => {});
+  const sent = lr ? JSON.parse(lr.request().postData() ?? "{}") : {};
+  check(`[${label}] process: logging POSTs the slip with book, price, amount, bankroll and four legs with their prices`, lr?.status() === 200 && sent.kind === "props" && sent.book === "DraftKings" && sent.price === 600 && sent.stake === 20 && sent.bankroll === 1000 && sent.legs?.length === 4 && sent.legs.every((l) => typeof l.label === "string" && "price_paid" in l) && /Logged as your slip #\d+/.test(await page.locator(`${pc} ${P("pc-log-ok")}`).innerText().catch(() => "")), JSON.stringify(sent).slice(0, 200));
+  await page.locator(`${pc} ${P("pc-log-open-myslips")}`).click();
+  await page.locator(`${P("my-slips")} ${P("os-list")}`).waitFor({ timeout: 10000 }).catch(() => {});
+  check(`[${label}] process: "Open My slips" shows the builder's My slips tab with the new slip listed first`, new URLSearchParams(new URL(page.url()).search).get("view") === "my_slips" && (await page.locator('[role="tab"][data-tab="my_slips"]').getAttribute("aria-selected")) === "true" && (await page.locator(`${P("os-slip")}`).first().getAttribute("data-slip-id")) === String(logged?.id ?? -1) && /Not settled/i.test(await page.locator(P("os-slip")).first().innerText().catch(() => "")));
+  const ms = await page.locator(P("my-slips")).innerText().catch(() => "");
+  check(`[${label}] my slips: says it is your record, not GIZER picks; the batch summary says not enough slips yet`, /Your record, not GIZER picks/.test(ms) && /Not enough slips yet: 3 of 20 settled/.test(await page.locator(P("os-not-enough")).innerText().catch(() => "")) && /Batches of 20/.test(ms));
+  const settled = page.locator(`${P("os-slip")}[data-slip-id="7"]`);
+  check(`[${label}] my slips: a settled slip shows each leg's result, actual and minutes; an unsettled one waits for the box score`, (await settled.locator(P("os-leg-result")).count()) === 3 && /Won, actual 24, 34 min/.test(await settled.innerText().catch(() => "")) && /Waiting for the final box score/.test(await page.locator(`${P("os-slip")}[data-slip-id="8"]`).innerText().catch(() => "")));
+  const note = `FIXTURE takeaway ${label}: the second leg lacked minutes.`;
+  await settled.locator(P("os-takeaway-input")).fill(note);
+  await settled.locator(P("os-takeaway-save")).click();
+  await page.waitForFunction(({ n }) => document.querySelector('[data-testid="os-slip"][data-slip-id="7"] [data-testid="os-takeaway-text"]')?.textContent?.includes(n), { n: note }, { timeout: 8000 }).catch(() => {});
+  check(`[${label}] my slips: a takeaway is saved and shown`, (await settled.locator(P("os-takeaway-text")).innerText().catch(() => "")).includes(note));
+  const mo = await overflow(page);
+  check(`[${label}] my slips: no horizontal page overflow`, !mo, mo ? JSON.stringify(mo) : "");
+
+  // --- moneyline-only slip: moneyline checks; live moneylines not supported ---
+  const ml = await page.evaluate(() => fetch("/api/v1/selections?limit=200", { credentials: "include" }).then((r) => r.json()).then((d) => d.items.find((x) => x.market === "moneyline")));
+  await page.evaluate((s) => { localStorage.setItem("gizer.parlay.slip.v1", JSON.stringify([{ key: `sel-${s.id}`, market_observation_id: null, selection_id: s.id, game_id: s.game_id, game_label: s.game_label, player_id: null, player_name: s.game_label, team_abbr: null, market: "moneyline", stat: null, book: "DraftKings", side: s.side, line: null, price_american: s.price_american, observed_at: null, label: s.market_label }])); }, ml);
+  await page.goto(`${BASE}/parlay-builder?game=FIX-G2`);
+  await settle(page);
+  await openSlip();
+  await ready();
+  const s14 = page.locator(`${pc} ${P("pc-slip-checks")} [data-step="14"]`);
+  check(`[${label}] process: a moneyline-only slip is checked as moneylines; step 14 (live and halftime) is "Not supported"`, (await page.locator(pc).getAttribute("data-kind")) === "moneyline" && (await s14.getAttribute("data-status").catch(() => "")) === "not_supported" && /Not supported/.test(await s14.innerText().catch(() => "")) && bodies.some((b) => /"kind":"moneyline"/.test(b)));
+  await openLegs();
+  check(`[${label}] process: moneyline steps show streaks, venue records and the owner-override note beside the unchanged model number`, /Last 5: NYK 3–2, BOS 1–4/.test(await page.locator(pc).innerText().catch(() => "")) && /Owner override available/.test(await page.locator(pc).innerText().catch(() => "")));
+  const mt = (await page.locator(pc).innerText().catch(() => ""));
+  check(`[${label}] process: no outcome wording in the moneyline checks`, !OUTCOME_WORDS.test(mt) && !FORBIDDEN.some((re) => re.test(mt)), String(mt.match(OUTCOME_WORDS)?.[0] ?? ""));
+  if (isMobile) await page.keyboard.press("Escape");
+  await page.evaluate(() => { try { localStorage.removeItem("gizer.parlay.slip.v1"); localStorage.removeItem("gizer.parlay.process.v1"); } catch { /* ignore */ } });
+
+  // --- Top Picks and By stat: the Slip-ready filter and tier marks ---
+  await page.goto(`${BASE}/picks`);
+  await settle(page);
+  check(`[${label}] slip-ready: Top Picks has the filter All / 3–4 legs: 80%+ / 6 legs: 90%+, All selected`, (await page.locator(`${P("slip-ready-filter")} label`).evaluateAll((ls) => ls.map((l) => l.textContent.trim()).join("|"))) === "All|3–4 legs: 80%+|6 legs: 90%+" && (await page.locator(P("slip-ready-all")).isChecked()));
+  await page.locator(`label:has(${P("slip-ready-3")})`).click();
+  await page.locator('[data-state="empty"]').first().waitFor({ timeout: 8000 }).catch(() => {});
+  check(`[${label}] slip-ready: with no pick at 80% the filter says so plainly`, /No pick on this slate reaches the 3–4 leg floor/.test(await bodyText(page)) && (await page.locator(P("selection-row")).count()) === 0);
+  await mockProcess(page, { extra: true });
+  await page.reload();
+  await settle(page);
+  await page.locator(P("selection-row")).first().waitFor({ timeout: 8000 }).catch(() => {});
+  check(`[${label}] slip-ready: tier marks appear on qualifying picks under All`, (await page.locator(P("tier-mark")).count()) === 3 && /Fits 6-leg floor \(90%\+\)/.test(await page.locator(`${P("selection-row")}[data-selection-id="9901"]`).innerText().catch(() => "")) && /78–79%, backed/.test(await page.locator(`${P("selection-row")}[data-selection-id="9903"]`).innerText().catch(() => "")));
+  await page.locator(`label:has(${P("slip-ready-3")})`).click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="selection-row"]').length === 3, null, { timeout: 8000 }).catch(() => {});
+  check(`[${label}] slip-ready: 3–4 legs: 80%+ keeps only the three picks that reach that floor`, (await page.locator(P("selection-row")).count()) === 3 && (await page.locator(P("tier-mark")).count()) === 3);
+  await page.locator(`label:has(${P("slip-ready-6")})`).click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="selection-row"]').length === 1, null, { timeout: 8000 }).catch(() => {});
+  check(`[${label}] slip-ready: 6 legs: 90%+ keeps the one pick at 90%`, (await page.locator(P("selection-row")).count()) === 1 && (await page.locator(`${P("selection-row")}[data-selection-id="9901"]`).count()) === 1);
+  await page.locator('[role="tab"][data-tab="by_stat"]').click();
+  await page.locator(P("stat-board-list")).waitFor({ timeout: 8000 }).catch(() => {});
+  check(`[${label}] slip-ready: By stat keeps the filter and shows the 90% pick on its stat board`, (await page.locator(P("slip-ready-6")).isChecked()) && (await page.locator(`${P("stat-board-list")} ${P("selection-row")}`).count()) === 1 && (await page.locator(`${P("stat-board-list")} ${P("tier-mark")}`).count()) === 1);
+  const so = await overflow(page);
+  check(`[${label}] slip-ready: no horizontal page overflow`, !so, so ? JSON.stringify(so) : "");
+  if (isMobile) {
+    const small = await page.locator(`${P("slip-ready-filter")} label`).evaluateAll((ls) => ls.filter((l) => l.getBoundingClientRect().height < 44).length);
+    check(`[mobile] slip-ready: filter options are at least 44px tall`, small === 0, `${small} too small`);
+  }
+  await mockProcess(page, { extra: false });
+  page.off("request", onReq);
+  check(`[${label}] process flows raised no page/console errors`, errors.length === before, errors.slice(before).join(" | "));
+}
+
+async function processOnly(browser) {
+  for (const [label, viewport] of [["desktop", { width: 1440, height: 900 }], ["mobile", { width: 390, height: 844 }]]) {
+    console.log(`\n== process check ${label} ==`);
+    const isMobile = label === "mobile";
+    const context = await browser.newContext({ viewport, deviceScaleFactor: 1, isMobile, hasTouch: isMobile });
+    const page = await context.newPage();
+    const errors = watch(page);
+    await login(page);
+    await processFlow(page, label, errors);
+    await context.close();
+  }
+}
+
+/** Owner review screenshots of the process check (deviceScaleFactor 2), saved under docs/design/parlay-builder/screenshots/process-check. */
+async function processShots(browser) {
+  console.log("\n== process check screenshots ==");
+  const OUT = join(HERE, "..", "..", "..", "docs", "design", "parlay-builder", "screenshots", "process-check");
+  mkdirSync(OUT, { recursive: true });
+  const build = async (page, mobile) => {
+    const add = async (game, prefix) => {
+      await page.locator(`[data-testid="${mobile ? "pp-game-strip" : "pp-game-list"}"] [data-game-id="${game}"]`).click();
+      await page.locator(`button[data-testid="pp-price"][aria-label^="${prefix}"]`).first().waitFor({ timeout: 10000 });
+      await page.locator(`button[data-testid="pp-price"][aria-label^="${prefix}"]`).first().click();
+      await page.waitForTimeout(250);
+    };
+    await page.evaluate(() => { localStorage.removeItem("gizer.parlay.slip.v1"); localStorage.setItem("gizer.parlay.process.v1", JSON.stringify({ size: null, other: "", bankroll: "1000", stake: "20" })); });
+    await page.reload();
+    await settle(page);
+    await add("FIX-G1", "Add FIXTURE Player A Over 24.5 PTS, DraftKings");
+    await add("FIX-G1", "Add FIXTURE Player B Under 8.5 REB, DraftKings");
+    await add("FIX-G2", "Add FIXTURE Player C Over 6.5 AST, DraftKings");
+    await page.evaluate((leg) => { const cur = JSON.parse(localStorage.getItem("gizer.parlay.slip.v1") ?? "[]"); localStorage.setItem("gizer.parlay.slip.v1", JSON.stringify([...cur, leg])); }, THIN_LEG);
+    await page.reload();
+    await settle(page);
+  };
+  const expandThin = (page, root) => page.locator(`${root} [data-testid="pc-leg"][data-leg="4"] summary`).click();
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+    const page = await ctx.newPage();
+    await login(page);
+    await page.goto(`${BASE}/parlay-builder?game=FIX-G1`);
+    await settle(page);
+    await build(page, false);
+    const root = '[data-testid="pp-right"]';
+    await page.locator(`${root} [data-testid="pc-summary"]`).waitFor({ timeout: 10000 });
+    await expandThin(page, root);
+    await page.waitForTimeout(300);
+    await page.locator(`${root} [data-testid="process-check"]`).evaluate((e) => e.scrollIntoView({ block: "start" }));
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: join(OUT, "desktop-1440-panel.png") });
+    await page.locator(`${root} [data-testid="pc-slip-checks"]`).evaluate((e) => e.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: join(OUT, "desktop-1440-panel-slip-checks.png") });
+    await page.click('[role="tablist"][aria-label="Workspace"] [data-tab="my_slips"]');
+    await page.locator('[data-testid="os-list"]').waitFor({ timeout: 10000 });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(OUT, "desktop-1440-my-slips.png") });
+    await mockProcess(page, { extra: true });
+    await page.evaluate(() => localStorage.removeItem("gizer.parlay.slip.v1"));
+    await page.goto(`${BASE}/picks`);
+    await settle(page);
+    await page.locator('label:has([data-testid="slip-ready-3"])').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="selection-row"]').length === 3, null, { timeout: 8000 });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(OUT, "desktop-1440-top-picks-slip-ready.png") });
+    await mockProcess(page, { extra: false });
+    await ctx.close();
+  }
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    await login(page);
+    await page.goto(`${BASE}/parlay-builder?game=FIX-G1`);
+    await settle(page);
+    await build(page, true);
+    await page.click('[data-testid="slip-bar-open"]');
+    const root = '[data-testid="slip-dialog"]';
+    await page.locator(`${root} [data-testid="pc-summary"]`).waitFor({ timeout: 10000 });
+    await expandThin(page, root);
+    await page.waitForTimeout(300);
+    await page.locator(`${root} [data-testid="process-check"]`).evaluate((e) => e.scrollIntoView({ block: "start" }));
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: join(OUT, "mobile-390-panel.png") });
+    await page.locator(`${root} [data-testid="pc-leg"][data-leg="4"] [data-step="13"]`).evaluate((e) => e.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: join(OUT, "mobile-390-panel-thin-leg.png") });
+    await page.keyboard.press("Escape");
+    await page.goto(`${BASE}/parlay-builder?view=my_slips`);
+    await settle(page);
+    await page.locator('[data-testid="os-list"]').waitFor({ timeout: 10000 });
+    await page.locator('[data-testid="os-slip"][data-slip-id="7"]').evaluate((e) => e.scrollIntoView({ block: "start" }));
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: join(OUT, "mobile-390-my-slips.png") });
+    await mockProcess(page, { extra: true });
+    await page.evaluate(() => { localStorage.removeItem("gizer.parlay.slip.v1"); localStorage.removeItem("gizer.parlay.process.v1"); });
+    await page.goto(`${BASE}/picks`);
+    await settle(page);
+    await page.locator('label:has([data-testid="slip-ready-3"])').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="selection-row"]').length === 3, null, { timeout: 8000 });
+    await page.locator('[data-testid="slip-ready-filter"]').evaluate((e) => window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - 80));
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(OUT, "mobile-390-top-picks-slip-ready.png") });
+    await mockProcess(page, { extra: false });
+    await ctx.close();
+  }
+  console.log(`  saved to ${OUT}`);
+}
 
 async function largeSlate(browser) {
   const LIMITS = [[1440, 900, 12000], [390, 844, 15000]];
@@ -2319,6 +2607,8 @@ try {
   if (!process.env.SMOKE_ONLY || process.env.SMOKE_ONLY === "flows") await pwa(browser);
   if (process.env.SMOKE_ONLY === "parlay") await parlayOnly(browser);
   if (process.env.SMOKE_ONLY === "parlay-shots") await parlayShots(browser);
+  if (process.env.SMOKE_ONLY === "process") await processOnly(browser);
+  if (process.env.SMOKE_ONLY === "process-shots") await processShots(browser);
   if (!process.env.SMOKE_ONLY || process.env.SMOKE_ONLY === "large") await largeSlate(browser);
   if (!process.env.SMOKE_ONLY || process.env.SMOKE_ONLY === "gallery") await gallery(browser);
 } finally {
