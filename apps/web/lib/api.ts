@@ -302,6 +302,6 @@ export const api = {
     return Array.isArray(r) ? r : (r.items ?? []);
   },
   ownerSlipLog: (body: OwnerSlipBody) => post<OwnerSlip>("/owner-slips", body),
-  ownerSlipTakeaway: (id: number, takeaway: string) => post<unknown>(`/owner-slips/${id}/takeaway`, { takeaway }),
+  ownerSlipTakeaway: (id: number, takeaway: string) => post<{ slip_id: number; takeaway: string; takeaway_at: string }>(`/owner-slips/${id}/takeaway`, { text: takeaway }),
   ownerSlipSummary: () => get<OwnerSlipSummary>("/owner-slips/summary"),
 };

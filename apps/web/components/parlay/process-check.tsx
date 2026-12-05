@@ -8,7 +8,7 @@ import { ErrorState, LoadingState } from "@/components/ui/states";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { fmtAmerican, fmtPct } from "@/lib/format";
-import type { OwnerSlipLeg, ProcessCheckItem, ProcessCheckResponse, ProcessKind, ProcessLeg, ProcessStatus } from "@/lib/types";
+import type { OwnerSlipLegBody, ProcessCheckItem, ProcessCheckResponse, ProcessKind, ProcessLeg, ProcessStatus } from "@/lib/types";
 import { legLabel, legRef, teamsOf, type SlipLeg } from "./model";
 
 // The owner's process check. Every status, number and sentence comes from POST /process/check, except step 16
@@ -59,8 +59,8 @@ export const kindOf = (legs: SlipLeg[]): ProcessKind => (legs.length > 0 && legs
 
 const STATUS: Record<ProcessStatus, { word: string; icon: typeof Check; text: string; rule: string | null }> = {
   pass: { word: "Pass", icon: Check, text: "text-ink", rule: null },
-  flag: { word: "Flag", icon: AlertTriangle, text: "text-warn", rule: "border-warn" },
-  fail: { word: "Fail", icon: X, text: "text-bad", rule: "border-bad" },
+  flag: { word: "Flag", icon: AlertTriangle, text: "text-warn", rule: "border-l-warn" },
+  fail: { word: "Fail", icon: X, text: "text-bad", rule: "border-l-bad" },
   not_available: { word: "Not available", icon: Minus, text: "text-muted", rule: null },
   not_supported: { word: "Not supported", icon: Ban, text: "text-muted", rule: null },
   info: { word: "Info", icon: Info, text: "text-muted", rule: null },
@@ -81,6 +81,15 @@ export function StatusMark({ status, className }: { status: string; className?: 
 // Data keys the API uses, said in plain words. Anything else is humanised from its key.
 const KEY_LABEL: Record<string, string> = {
   n: "Appearances",
+  hits: "Past the line",
+  hit_rate: "Share past the line",
+  pushes: "On the line",
+  games: "Games",
+  rank: "Rank",
+  of_players: "Players ranked",
+  stake_pct: "Share of bankroll",
+  within_rule: "Within 1–3%",
+  model_prob: "Model estimate",
   n_l20: "Appearances (last 20)",
   cleared_l20: "Past the line (last 20)",
   rate_l20: "Share past the line (last 20)",
@@ -181,7 +190,6 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 function LegChecks({ leg, index }: { leg: ProcessLeg; index: number }) {
   const fails = leg.checks.filter((c) => statusOf(c.status) === "fail");
   const flags = leg.checks.filter((c) => statusOf(c.status) === "flag");
-  const gist = [fails.length ? `${plural(fails.length, "fail")} (${fails.map((c) => c.name).join(", ")})` : "", flags.length ? `${plural(flags.length, "flag")} (${flags.map((c) => c.name).join(", ")})` : ""].filter(Boolean).join("; ");
   return (
     <li data-testid="pc-leg" data-leg={index + 1}>
       <details className="group border-b border-line">
@@ -194,8 +202,10 @@ function LegChecks({ leg, index }: { leg: ProcessLeg; index: number }) {
               <span className="sr-only">Leg {index + 1}: </span>
               {leg.label}
             </span>
-            <span className={cn("block text-2xs", fails.length ? "text-bad" : flags.length ? "text-warn" : "text-muted")} data-testid="pc-leg-gist">
-              {gist || `No fail or flag in ${plural(leg.checks.length, "check")}`}
+            <span className="block text-2xs text-muted" data-testid="pc-leg-gist">
+              {fails.length > 0 && <span className="block text-bad">{plural(fails.length, "fail")}: {fails.map((c) => c.name).join(", ")}</span>}
+              {flags.length > 0 && <span className="block text-warn">{plural(flags.length, "flag")}: {flags.map((c) => c.name).join(", ")}</span>}
+              {!fails.length && !flags.length && `No fail or flag in ${plural(leg.checks.length, "check")}`}
             </span>
           </span>
           <span className="shrink-0 pt-0.5 text-2xs font-semibold text-ink underline group-open:hidden">Show steps</span>
@@ -218,12 +228,14 @@ function Summary({ r, extra }: { r: ProcessCheckResponse; extra: ProcessCheckIte
     ["Pass", r.summary.pass ?? 0, "text-ink"],
     ["Not available", r.summary.not_available ?? 0, "text-muted"],
   ];
-  const info = [...r.legs.flatMap((l) => l.checks), ...r.slip_checks, ...extra];
+  const all = [...r.legs.flatMap((l) => l.checks), ...r.slip_checks];
+  const nInfo = (r.summary.info ?? countOf(all, "info")) + countOf(extra, "info");
+  const nUnsupported = r.summary.not_supported ?? countOf(all, "not_supported");
   return (
     <div data-testid="pc-summary">
       <dl className="grid grid-cols-4 gap-2">
         {items.map(([label, n, tone]) => (
-          <div key={label} className="flex min-w-0 flex-col-reverse">
+          <div key={label} className="flex min-w-0 flex-col-reverse justify-end">
             <dt className="text-2xs text-muted">{label}</dt>
             <dd className={cn("num text-[1.5rem] font-extrabold leading-none", tone)} style={{ fontStretch: "70%" }} data-testid={`pc-count-${label.toLowerCase().replace(" ", "-")}`}>
               {n}
@@ -232,8 +244,8 @@ function Summary({ r, extra }: { r: ProcessCheckResponse; extra: ProcessCheckIte
         ))}
       </dl>
       <p className="mt-1 text-2xs text-muted">
-        Also {plural(countOf(info, "info"), "information note")}
-        {countOf(info, "not_supported") ? `, ${countOf(info, "not_supported")} not supported` : ""}. Flags and fails are notes on your process; they never stop you adding a leg.
+        Also {plural(nInfo, "information note")}
+        {nUnsupported ? `, ${nUnsupported} not supported` : ""}. Flags and fails are notes on your process; they never stop you adding a leg.
       </p>
     </div>
   );
@@ -284,11 +296,14 @@ export function ProcessCheck({ legs, owner, onOpenMySlips }: { legs: SlipLeg[]; 
   const refs = useMemo(() => legs.map(legRef), [legs]);
   const tooMany = refs.length > 12;
 
-  // the owner's logged slips that have not settled: a player or game already on one of them is checked for overlap
+  // a player or game already on another of the owner's slips is checked for overlap: the saved research slips
+  // (other_slip_ids) and the logged owner slips that are still open (other_owner_slip_ids)
   const owned = useQuery({ queryKey: ["owner-slips"], queryFn: api.ownerSlips, enabled: owner, retry: false });
-  const otherIds = useMemo(() => (owned.data ?? []).filter((s) => !s.result).map((s) => s.id).slice(0, 50), [owned.data]);
+  const saved = useQuery({ queryKey: ["parlay", "slips"], queryFn: api.parlaySlips, enabled: owner, retry: false });
+  const ownerIds = useMemo(() => (owned.data ?? []).filter((s) => s.result === "open" || s.result === "unresolved").map((s) => s.id).slice(0, 50), [owned.data]);
+  const savedIds = useMemo(() => (saved.data ?? []).map((s) => s.id).slice(0, 50), [saved.data]);
 
-  const body = { kind, legs: refs, slip_size: slipSize, ...(otherIds.length ? { other_slip_ids: otherIds } : {}) };
+  const body = { kind, legs: refs, slip_size: slipSize, ...(savedIds.length ? { other_slip_ids: savedIds } : {}), ...(ownerIds.length ? { other_owner_slip_ids: ownerIds } : {}) };
   const q = useQuery({ queryKey: ["process-check", body], queryFn: () => api.processCheck(body), enabled: refs.length > 0 && !tooMany, staleTime: 15_000, placeholderData: (prev) => prev, retry: false });
 
   const local: ProcessCheckItem[] =
@@ -318,14 +333,14 @@ export function ProcessCheck({ legs, owner, onOpenMySlips }: { legs: SlipLeg[]; 
       <SizeSelector choice={choice} other={prefs.size === "other" ? prefs.other : String(otherN)} onChoice={(c) => setPrefs({ size: c, ...(c === "other" && !prefs.other ? { other: String(legs.length) } : {}) })} onOther={(v) => setPrefs({ other: v })} />
       <div className="grid grid-cols-2 gap-2">
         <label className="block min-w-0">
-          <span className="mb-1 block text-xs font-semibold text-muted">Bankroll (optional)</span>
+          <span className="mb-1 block text-xs font-semibold text-muted">Bankroll</span>
           <input inputMode="decimal" value={prefs.bankroll} onChange={(e) => setPrefs({ bankroll: e.target.value })} maxLength={12} className="h-11 w-full min-w-0 rounded border border-line-strong bg-bg2 px-3 text-base text-ink md:h-9 md:text-sm" data-testid="pc-bankroll" />
         </label>
         <label className="block min-w-0">
-          <span className="mb-1 block text-xs font-semibold text-muted">Amount on this slip (optional)</span>
+          <span className="mb-1 block text-xs font-semibold text-muted">Amount on this slip</span>
           <input inputMode="decimal" value={prefs.stake} onChange={(e) => setPrefs({ stake: e.target.value })} maxLength={12} className="h-11 w-full min-w-0 rounded border border-line-strong bg-bg2 px-3 text-base text-ink md:h-9 md:text-sm" data-testid="pc-stake" />
         </label>
-        <p className="col-span-2 text-2xs text-muted">Kept in this browser only. They are sent to the server only if you log the slip.</p>
+        <p className="col-span-2 text-2xs text-muted">Both optional and kept in this browser only. They are sent to the server only if you log the slip.</p>
       </div>
       {tooMany ? (
         <p className="border-l-4 border-warn pl-3 text-sm text-soft">The process check takes up to 12 legs. Remove {refs.length - 12} to check this slip.</p>
@@ -408,12 +423,13 @@ function LogSlip({ legs, kind, bankroll, stake, onOpenMySlips }: { legs: SlipLeg
   };
   const log = useMutation({
     mutationFn: () => {
-      const rows: OwnerSlipLeg[] = legs.map((l) => ({
+      const rows: OwnerSlipLegBody[] = legs.map((l) => ({
+        ...legRef(l),
         label: `${l.player_id !== null ? `${l.player_name} ` : ""}${l.side ? legLabel(l, teamsOf(l.game_label)) : (l.label ?? l.player_name)}`,
         player_id: l.player_id,
         game_id: l.game_id || null,
         market: l.market || null,
-        side: l.side || null,
+        side: ["over", "under", "home", "away"].includes(l.side) ? l.side : null,
         line: l.line,
         price_paid: americanOf(legPrices[l.key] ?? ""),
         book: l.book && l.book !== "Book not recorded" ? l.book : null,

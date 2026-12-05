@@ -96,6 +96,46 @@ as validated in the slip evaluation so the joint-probability path renders.
 `mobile-390-category-rows.png`, `mobile-390-player-expanded.png`, `mobile-390-slip.png`.
 Regenerate: mock API and app running, then `SMOKE_ONLY=parlay-shots node e2e/smoke.mjs`.
 
+## Owner process check (0.9.2 web, branch `feature/process-check-web`)
+
+Status: IMPLEMENTED and TESTED against the e2e mock (FIXTURE data). Shapes follow the backend branch
+`feature/process-check-api` (`apps/api/gizer/process.py`, `api_process.py`) and its sample responses. NOT VERIFIED against
+a running real backend. Research and paper testing only: a check is a note on the owner's own process, never advice, and
+a flag or fail never blocks a leg.
+
+| Where | What | Data |
+|---|---|---|
+| Slip, "Process check" (`process-check.tsx`) | Kind detected from the legs (every leg a moneyline → moneyline checks, else props); slip-size selector 3 / 4 / 6 / Other (step 9's floor); optional bankroll and amount; summary counts (fail, flag, pass, not available, plus info and not supported); each leg as a disclosure whose summary names its fails and flags, opening to every step with its number, name, status mark (icon + word, 4px amber or red left rule for flag and fail), the API's sentence and its `data` numbers; slip-level checks | `POST /process/check` with `kind`, `legs` (the same leg refs as the slip check, up to 12), `slip_size`, `other_slip_ids` (saved research slips) and `other_owner_slip_ids` (open logged slips) |
+| Slip, "Log this slip" (owner) | Form labelled "Your record, not a GIZER pick": book, slip price paid (American), amount, bankroll, price paid per leg (prefilled with the observed price), notes | `POST /owner-slips` |
+| Builder tab "My slips" (`owner-slips.tsx`) | Batches of 20 (wins–losses and rates per complete batch and the batch in progress; "Not enough slips yet" under 20 settled); each logged slip with book, price, amount and share of bankroll, legs with price paid, per-leg result after settlement (won / lost / push / void, actual, minutes) or "Waiting for the final box score"; latest takeaway and a field to add one | `GET /owner-slips`, `GET /owner-slips/summary`, `POST /owner-slips/{id}/takeaway` (`{text}`) |
+| Top Picks and By stat (`slip-ready.tsx`) | "Slip-ready" filter All / 3–4 legs: 80%+ / 6 legs: 90%+ and a tier mark on each pick that reaches a floor ("Fits 6-leg floor (90%+)", "Fits 3–4 leg floor (80%+)", or "(78–79%, backed)") | `slip_ready=3|6` on `/selections` and `/picks/by-stat`; `slip_tiers` on every selection |
+
+Decisions and deviations:
+* **Bankroll and amount never leave the browser** unless the owner logs the slip (contract, Frontend). They are kept in
+  `localStorage` (`gizer.parlay.process.v1`, with the slip-size choice) and are **not** sent to `/process/check`; step 16
+  is therefore worked out in the browser as a plain ratio of the two entries and labelled so. The backend's own step 16
+  is never requested.
+* Words: the panel avoids outcome wording before settlement (the smoke test scans it). The amount field is called
+  "Amount", not "stake". The mock's sentences say "past the line"; **the real backend's sentences say "hit" and "Stake"**
+  (e.g. "Under 14.5 hit in 14 of the last 20 appearances", "Stake 1-3% of bankroll"); the panel prints the API's text
+  verbatim, so on the real backend those words will appear. Data keys `hits` / `hit_rate` are relabelled "Past the line"
+  / "Share past the line".
+* "Owner override" (moneyline step 6) is shown exactly as the API words it; the panel never replaces a model number.
+* Nested `data` values (objects) are not printed; scalars and short lists are.
+* After "Log this slip", the same slip is one of the owner's open slips, so a re-check flags its own players on "Player
+  not on two slips". Known; the owner sees which slip ids are named.
+
+FIXTURE in the mock (`e2e/mock-api.mjs`, section "Owner process check"): per-leg numbers come from the fixture game logs;
+defence ranks, margins, last-5 and venue records and the Kalshi book are constants; two thin-leg observations (49001
+Player A 1+ steals, 49002 Player K 1+ threes) exist only for the check; four seeded owner slips (#5–#8, three settled);
+`POST /api/v1/__mock/process {"extra":true}` adds three high-probability FIXTURE picks (9901–9903) so the Slip-ready filter
+has something to show (off by default, so other sections' counts are unchanged).
+
+Smoke: `SMOKE_ONLY=process` (desktop 1440 and phone 390, also part of the full run). Screenshots: `SMOKE_ONLY=process-shots`
+→ `screenshots/process-check/` (`desktop-1440-panel.png`, `desktop-1440-panel-slip-checks.png`, `desktop-1440-my-slips.png`,
+`desktop-1440-top-picks-slip-ready.png`, `mobile-390-panel.png`, `mobile-390-panel-thin-leg.png`, `mobile-390-my-slips.png`,
+`mobile-390-top-picks-slip-ready.png`).
+
 ## Remaining weaknesses
 
 * Phone rows are tall (three lines plus a line per book); a game with many players needs a lot of scrolling.

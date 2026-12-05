@@ -787,7 +787,7 @@ function statBoards(sels, edition, date, q) {
   const ready = q.get("slip_ready");
   const ok = sels.filter((x) => isQual(x) && (x.prob ?? 0) >= 0.55 && (ready === "3" ? x.slip_tiers?.legs_3_4 : ready === "6" ? x.slip_tiers?.legs_6 : true)).sort((a, b) => (b.prob_low - b.breakeven) - (a.prob_low - a.breakeven) || b.prob - a.prob);
   const boards = BOARD_MARKETS.map(([m, label]) => { const xs = ok.filter((x) => x.market === m); return { market: m, stat: m.startsWith("player_") ? m.slice(7) : null, label, kind: m.startsWith("player_") ? "player" : "game", total: xs.length, items: xs.slice(0, per) }; });
-  return { date, edition, policy: "gizer-risk-1.3", min_prob: 0.55, boards, notes: ["FIXTURE note: same rules as top picks, not capped at five per game.", "FIXTURE note: a model estimate is not an observed hit rate."] };
+  return { date, edition, policy: "gizer-risk-1.3", min_prob: 0.55, boards, slip_ready: ready ? Number(ready) : null, notes: ["FIXTURE note: same rules as top picks, not capped at five per game.", "FIXTURE note: a model estimate is not an observed hit rate."] };
 }
 function largeRoute(method, path, q) {
   if (method !== "GET") return undefined;
@@ -1897,6 +1897,7 @@ function parlayRoute(method, path, q, body, role) {
 // FIXTURE Selection rows, and defence ranks, margins, records and order-book sizes are synthetic constants below.
 // No sentence uses outcome wording before settlement; only the FIXTURE settlement rows carry results.
 const PC = { extra: false };
+const badSlipReady = (q) => q.get("slip_ready") != null && !["3", "6"].includes(q.get("slip_ready")) ? { __status: 422, ...err("invalid_request", "slip_ready must be 3 (3-4 leg slips: 80%+) or 6 (6-leg slips: 90%+).") } : null;
 const asExtra = (id, o) => { const x = sel(o); x.id = id; x.key = `FIXTURE-${o.game_id}-${o.market}-${id}`; return x; };
 // Served only after POST /__mock/process {"extra":true}: three FIXTURE picks that reach the slip floors, so the
 // Slip-ready filter and the tier marks can be exercised without changing the counts other sections assert.
@@ -2043,32 +2044,43 @@ function processCheck(body) {
     if (r.__status) return r;
     rs.push(r);
   }
-  const legs = rs.map((r, i) => ({ leg_id: i + 1, label: r.label, player_id: r.player_id ?? null, game_id: r.game_id, checks: kind === "moneyline" ? pcMoneylineLeg(r) : pcPropLeg(r, size) }));
+  const legs = rs.map((r, i) => ({
+    leg_id: i + 1, label: r.label, player_id: r.player_id ?? null, game_id: r.game_id,
+    selection_id: refs[i].selection_id != null ? Number(refs[i].selection_id) : (r.sel?.id ?? null), market_observation_id: refs[i].market_observation_id != null ? Number(refs[i].market_observation_id) : null,
+    market: r.market, side: r.side, line: r.line ?? null, book: r.book, game_label: PP_GAME(r.game_id)?.label ?? null,
+    model: r.sel && r.sel.prob != null ? { prob: r.sel.prob, prob_low: r.sel.prob_low, prob_high: r.sel.prob_high, classification: r.sel.classification } : null,
+    model_note: r.sel && r.sel.prob != null ? null : "No stored model probability for this exact line.",
+    checks: kind === "moneyline" ? pcMoneylineLeg(r) : pcPropLeg(r, size),
+  }));
   const slip = [];
   const byGame = new Map();
   rs.forEach((r, i) => byGame.set(r.game_id, [...(byGame.get(r.game_id) ?? []), i + 1]));
   const shared = [...byGame].filter(([, ls]) => ls.length > 1);
-  const others = (Array.isArray(body.other_slip_ids) ? body.other_slip_ids : []).map((id) => OWNER_SLIPS.find((s) => s.id === Number(id))).filter(Boolean);
+  const others = (Array.isArray(body.other_owner_slip_ids) ? body.other_owner_slip_ids : []).map((id) => OWNER_SLIPS.find((s) => s.id === Number(id))).filter(Boolean);
   if (kind === "props") {
     slip.push(PCC(12, "Leg count", refs.length <= 8 ? "pass" : "fail", refs.length <= 8 ? `${refs.length} legs; no 9-leg or longer slips.` : `${refs.length} legs; your process stops at 8.`, { legs: refs.length }));
     slip.push(PCC(12, "One leg per game", shared.length ? "flag" : "pass", shared.length ? shared.map(([gid, ls]) => `Legs ${ls.join(" and ")} share ${PP_GAME(gid)?.label ?? gid}; same-game legs move together unless clearly independent.`).join(" ") : "Every leg is from a different game.", { same_game: shared.length }));
     const pids = rs.map((r) => r.player_id).filter((x) => x != null);
     const dup = [...new Set(pids.filter((p, i) => pids.indexOf(p) !== i))];
     slip.push(PCC(12, "One player per slip", dup.length ? "fail" : "pass", dup.length ? `${dup.map((p) => PP_PLAYERS.find((x) => x.id === p)?.name ?? p).join(", ")} appears on more than one leg.` : "No player appears twice."));
-    if (!others.length) slip.push(PCC(12, "Your other slips", "info", "No other unsettled slip of yours was sent to compare with."));
+    if (!others.length) slip.push(PCC(12, "Player not on two slips", "not_available", "No other slips were given to compare.", {}));
     else {
       const ov = [...new Set(others.flatMap((s) => s.legs.map((l) => l.player_id)).filter((p) => p != null && pids.includes(p)))];
-      slip.push(PCC(12, "Your other slips", ov.length ? "flag" : "pass", ov.length ? `${ov.map((p) => PP_PLAYERS.find((x) => x.id === p)?.name ?? p).join(", ")} is already on another of your unsettled slips (#${others.map((s) => s.id).join(", #")}).` : `No player overlaps with your ${others.length} unsettled ${others.length === 1 ? "slip" : "slips"}.`, { overlap: ov.length }));
+      slip.push(PCC(12, "Player not on two slips", ov.length ? "flag" : "pass", ov.length ? `${ov.map((p) => PP_PLAYERS.find((x) => x.id === p)?.name ?? p).join(", ")} is already on another of your unsettled slips (#${others.map((s) => s.id).join(", #")}).` : `No player overlaps with your ${others.length} unsettled ${others.length === 1 ? "slip" : "slips"}.`, { overlap: ov.length }));
     }
   } else {
     const notMl = rs.map((r, i) => (r.market === "moneyline" ? null : i + 1)).filter(Boolean);
     slip.push(PCC(2, "Moneylines only", notMl.length ? "fail" : "pass", notMl.length ? `Legs ${notMl.join(", ")} are not moneylines.` : "Every leg is a moneyline."));
-    slip.push(PCC(13, "Short slip", refs.length <= 8 && !shared.length ? "pass" : "flag", `${refs.length} ${refs.length === 1 ? "leg" : "legs"}${shared.length ? "; a game appears twice" : ""}. No 9-leg or longer slips, no game on two slips.`, { legs: refs.length }));
+    slip.push(PCC(13, "Leg count", refs.length <= 8 ? "pass" : "fail", `${refs.length} ${refs.length === 1 ? "leg" : "legs"} (8 or fewer).`, { legs: refs.length }));
+    const games = new Set(rs.map((r) => r.game_id));
+    const twice = others.filter((o) => o.legs.some((l) => games.has(l.game_id)));
+    slip.push(others.length ? PCC(13, "Game not on two slips", twice.length ? "flag" : "pass", twice.length ? `A game on this slip is already on your unsettled slip #${twice.map((o) => o.id).join(", #")}.` : "No game overlaps with your other unsettled slips.", {}) : PCC(13, "Game not on two slips", "not_available", "No other slips were given to compare.", {}));
     slip.push(PCC(14, "Live and halftime moneylines", "not_supported", "Not supported: GIZER gives no in-game probabilities and no live guidance."));
   }
   const all = [...legs.flatMap((l) => l.checks), ...slip];
-  const summary = Object.fromEntries(["pass", "flag", "fail", "not_available"].map((s) => [s, all.filter((c) => c.status === s).length]));
-  return { kind, legs, slip_checks: slip, summary, notes: ["FIXTURE: a process check reads stored research only and changes no probability. Flags and fails are notes; nothing is blocked."] };
+  for (const c of slip) c.data ??= {};
+  const summary = Object.fromEntries(["pass", "flag", "fail", "not_available", "not_supported", "info"].map((s) => [s, all.filter((c) => c.status === s).length]));
+  return { kind, slip_size: size, legs, slip_checks: slip, summary, policy: "gizer-risk-1.5", generated_at: new Date().toISOString(), injury_report_at: iso(200), thresholds: { l20_window: 20, venue_min_n: 5, venue_gap: 0.1, leader_rank: 5, top_defence_rank: 10, low_minutes: 20, blowout_margin: 10, max_legs: 8, stake_pct: [0.01, 0.03], summary_batch: 20 }, notes: ["FIXTURE: a process check reads stored research only and changes no probability. Flags and fails are notes; nothing is blocked."] };
 }
 
 // The owner's slips: append-only FIXTURE rows; results only on settled slips.
@@ -2080,39 +2092,50 @@ const OWNER_SLIPS = [
   { id: 6, created_at: iso(60 * 24 * 4), kind: "props", book: "Kalshi", stake: 25, bankroll: 1000, price: 260, notes: "FIXTURE seed note.", legs: [osLeg("FIXTURE Player E Over 11.5 REB", 9005, "FIX-Y4", "player_reb", "over", 11.5, -150, "Kalshi"), osLeg("FIXTURE Player C Over 15.5 PTS", 9003, "FIX-Y5", "player_pts", "over", 15.5, -130, "Kalshi")], result: { settled_at: iso(60 * 24 * 4 - 280), legs: [{ result: "win", actual: 13, minutes: 35 }, { result: "win", actual: 19, minutes: 31 }] }, takeaways: [{ text: "FIXTURE takeaway: both legs had the minutes; keep checking the band low.", created_at: iso(60 * 24 * 4 - 200) }] },
   { id: 5, created_at: iso(60 * 24 * 6), kind: "moneyline", book: "DraftKings", stake: 10, bankroll: 1000, price: 180, notes: null, legs: [osLeg("ORL moneyline", null, "FIX-Y6", "moneyline", "home", null, -150), osLeg("DEN moneyline", null, "FIX-Y7", "moneyline", "home", null, -170)], result: { settled_at: iso(60 * 24 * 6 - 260), legs: [{ result: "win", actual: 7, minutes: null }, { result: "loss", actual: -4, minutes: null }] }, takeaways: [] },
 ];
+const osDict = (s) => {
+  const tk = s.takeaways[s.takeaways.length - 1] ?? null;
+  const agg = (rs) => (rs.includes("loss") ? "loss" : rs.every((r) => r === "void") ? "void" : rs.every((r) => r === "push" || r === "void") ? "push" : "win");
+  return { id: s.id, created_at: s.created_at, kind: s.kind, book: s.book, stake: s.stake, bankroll: s.bankroll, price: s.price, game_date: s.created_at.slice(0, 10), legs: s.legs.map((l) => ({ team_id: null, game_date: s.created_at.slice(0, 10), ...l })), notes: s.notes, result: s.result ? agg(s.result.legs.map((l) => l.result)) : "open", settled_at: s.result?.settled_at ?? null, leg_results: s.result ? s.result.legs.map((r, i) => ({ label: s.legs[i]?.label ?? null, note: null, ...r })) : [], takeaway: tk?.text ?? null, takeaway_at: tk?.created_at ?? null, label: "Your record, not a GIZER pick" };
+};
 function ownerSummary() {
-  const settled = OWNER_SLIPS.filter((s) => s.result).sort((a, b) => a.id - b.id);
-  const batches = [];
-  for (let i = 0; i + 20 <= settled.length; i += 20) {
-    const xs = settled.slice(i, i + 20), legs = xs.flatMap((s) => s.result.legs), ok = legs.filter((l) => l.result === "win").length, all = xs.filter((s) => s.result.legs.every((l) => l.result === "win")).length;
-    batches.push({ batch: batches.length + 1, n_slips: 20, n_settled: 20, slips_all_correct: all, slip_rate: +(all / 20).toFixed(3), n_legs: legs.length, legs_correct: ok, leg_rate: legs.length ? +(ok / legs.length).toFixed(3) : null, first_slip_id: xs[0].id, last_slip_id: xs[19].id });
-  }
-  return { batch_size: 20, n_slips: OWNER_SLIPS.length, n_settled: settled.length, enough: batches.length > 0, message: batches.length ? null : `Not enough slips yet: ${settled.length} of 20 settled for the first batch.`, batches, notes: ["FIXTURE: your own record; never mixed into model performance."] };
+  const done = OWNER_SLIPS.map(osDict).filter((x) => ["win", "loss", "push", "void"].includes(x.result)).sort((a, b) => a.id - b.id);
+  const size = 20;
+  const batch = (i, rows, complete) => {
+    const res = rows.map((x) => x.result), legs = rows.flatMap((x) => x.leg_results.map((l) => l.result));
+    const w = res.filter((r) => r === "win").length, l = res.filter((r) => r === "loss").length, lw = legs.filter((r) => r === "win").length, ll = legs.filter((r) => r === "loss").length;
+    return { batch: i, complete, slips: rows.length, from: rows[0].created_at, to: rows[rows.length - 1].created_at, wins: w, losses: l, pushes: res.filter((r) => r === "push").length, voids: res.filter((r) => r === "void").length, slip_hit_rate: w + l ? +(w / (w + l)).toFixed(4) : null, legs: legs.length, leg_wins: lw, leg_losses: ll, leg_pushes: legs.filter((r) => r === "push").length, leg_voids: legs.filter((r) => r === "void").length, leg_hit_rate: lw + ll ? +(lw / (lw + ll)).toFixed(4) : null, by_kind: {} };
+  };
+  const full = [];
+  for (let i = 0; i + size <= done.length; i += size) full.push(done.slice(i, i + size));
+  const rest = done.slice(full.length * size);
+  const enough = done.length >= size;
+  return { batch_size: size, logged: OWNER_SLIPS.length, settled: done.length, open: OWNER_SLIPS.length - done.length, enough, message: enough ? null : `Not enough slips yet: ${done.length} of ${size} settled. Judge the process in batches of ${size}+.`, batches: full.map((rows, i) => batch(i + 1, rows, true)), current: rest.length ? batch(full.length + 1, rest, false) : null, notes: ["FIXTURE: your own record of slips placed elsewhere; never part of model performance statistics."] };
 }
 function processRoute(method, path, q, body, role) {
   if (path === "/__mock/process") { if (method === "POST" && body.extra !== undefined) PC.extra = Boolean(body.extra); return { extra: PC.extra }; }
   if (method === "POST" && path === "/process/check") return processCheck(body);
   if (!path.startsWith("/owner-slips")) return undefined;
+  // reads: any signed-in user sees only their own slips (the fixture viewer has none); writes: owner only
+  if (method === "GET" && path === "/owner-slips") { const items = role === "owner" ? OWNER_SLIPS.map(osDict) : []; return { items, total: items.length, notes: ["FIXTURE: your own record of slips placed elsewhere, not GIZER picks."] }; }
+  if (method === "GET" && path === "/owner-slips/summary") return role === "owner" ? ownerSummary() : { batch_size: 20, logged: 0, settled: 0, open: 0, enough: false, message: "Not enough slips yet: 0 of 20 settled. Judge the process in batches of 20+.", batches: [], current: null, notes: [] };
   if (role !== "owner") return OWNER_ONLY();
-  if (method === "GET" && path === "/owner-slips") return { items: OWNER_SLIPS, total: OWNER_SLIPS.length, note: "FIXTURE: your own record, not GIZER picks." };
-  if (method === "GET" && path === "/owner-slips/summary") return ownerSummary();
   if (method === "POST" && path === "/owner-slips") {
     const legs = Array.isArray(body.legs) ? body.legs : [];
     if (!["props", "moneyline"].includes(body.kind) || !String(body.book ?? "").trim() || legs.length < 1 || legs.length > 12) return { __status: 422, ...err("invalid_request", "FIXTURE: kind, book and 1 to 12 legs are required.") };
     const n = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
     const s = { id: ++ownerSlipId, created_at: new Date().toISOString(), kind: body.kind, book: String(body.book).slice(0, 60), stake: n(body.stake), bankroll: n(body.bankroll), price: n(body.price), notes: body.notes ? String(body.notes).slice(0, 500) : null, legs: legs.map((l) => ({ label: String(l.label ?? "").slice(0, 160), player_id: n(l.player_id), game_id: l.game_id ?? null, market: l.market ?? null, side: l.side ?? null, line: n(l.line), price_paid: n(l.price_paid), book: l.book ?? null })), result: null, takeaways: [] };
     OWNER_SLIPS.unshift(s);
-    return s;
+    return osDict(s);
   }
   const tm = method === "POST" ? path.match(/^\/owner-slips\/(\d+)\/takeaway$/) : null;
   if (tm) {
     const s = OWNER_SLIPS.find((x) => x.id === Number(tm[1]));
     if (!s) return { __status: 404, ...err("not_found", "Slip not found.") };
-    const text = String(body.takeaway ?? "").trim();
-    if (!text || text.length > 1000) return { __status: 422, ...err("invalid_request", "FIXTURE: a takeaway of 1 to 1000 characters is required.") };
+    const text = String(body.text ?? "").trim();
+    if (!text || text.length > 4000) return { __status: 422, ...err("invalid_request", "FIXTURE: a takeaway of 1 to 1000 characters is required.") };
     const row = { text, created_at: new Date().toISOString() };
     s.takeaways.push(row);
-    return { slip_id: s.id, takeaway: text, created_at: row.created_at };
+    return { slip_id: s.id, takeaway_id: s.takeaways.length, takeaway: text, takeaway_at: row.created_at };
   }
   return undefined;
 }
@@ -2159,6 +2182,7 @@ function route(method, path, q, body) {
     if (path === "/data-health/providers") return { items: PROVIDERS };
     if (path === "/performance/strategies") return STRATEGIES;
     if (path.startsWith("/games/")) return gameDetail(decodeURIComponent(path.slice(7))) ?? { __status: 404, ...err("not_found", "FIXTURE: game not found.") };
+    if ((path === "/picks/by-stat" || path === "/selections") && badSlipReady(q)) return badSlipReady(q);
     if (path === "/picks/by-stat") { const eds = EDITIONS[date] ?? []; return statBoards(date === TODAY ? todaySels() : (SELECTIONS[date] ?? []), eds[eds.length - 1] ?? null, date, q); }
     if (path === "/selections") {
       const eds = EDITIONS[date] ?? [];

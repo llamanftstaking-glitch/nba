@@ -8,7 +8,7 @@ import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { fmtAmerican, fmtDateTimeET, fmtLine, fmtPct } from "@/lib/format";
 import { useMe } from "@/lib/queries";
-import type { OwnerSlip, OwnerSlipLegResult, OwnerSlipSummary } from "@/lib/types";
+import type { OwnerSlip, OwnerSlipBatch, OwnerSlipLegResult, OwnerSlipSummary } from "@/lib/types";
 
 // "My slips": the owner's own record of slips played elsewhere (steps 17 and 18). It is never a GIZER pick and it is
 // never mixed into model performance. Results appear only after the settlement job grades a slip from final box
@@ -37,8 +37,7 @@ function LegResult({ r }: { r: OwnerSlipLegResult | undefined }) {
 
 function Takeaway({ slip, owner }: { slip: OwnerSlip; owner: boolean }) {
   const qc = useQueryClient();
-  const history = slip.takeaways ?? (slip.takeaway ? [{ text: slip.takeaway, created_at: slip.result?.settled_at ?? slip.created_at }] : []);
-  const current = history[history.length - 1] ?? null;
+  const current = slip.takeaway ? { text: slip.takeaway, created_at: slip.takeaway_at } : null;
   const [text, setText] = useState("");
   const save = useMutation({
     mutationFn: () => api.ownerSlipTakeaway(slip.id, text.trim()),
@@ -52,7 +51,7 @@ function Takeaway({ slip, owner }: { slip: OwnerSlip; owner: boolean }) {
       <div className="text-xs font-semibold text-muted">Takeaway</div>
       {current ? (
         <p className="text-sm text-ink" data-testid="os-takeaway-text">
-          {current.text} <span className="text-2xs text-muted">({fmtDateTimeET(current.created_at) ?? "time not recorded"}{history.length > 1 ? `; ${history.length - 1} earlier kept` : ""})</span>
+          {current.text} <span className="text-2xs text-muted">({fmtDateTimeET(current.created_at) ?? "time not recorded"}; earlier takeaways are kept)</span>
         </p>
       ) : (
         <p className="text-sm text-muted">None written yet.</p>
@@ -67,7 +66,7 @@ function Takeaway({ slip, owner }: { slip: OwnerSlip; owner: boolean }) {
         >
           <label className="block min-w-0 flex-1">
             <span className="sr-only">Takeaway for slip #{slip.id}</span>
-            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={1000} placeholder={slip.result ? "What did this slip teach you?" : "A note now; review it after the games"} className="w-full min-w-0 rounded border border-line-strong bg-bg2 px-3 py-2 text-base text-ink placeholder:text-faint md:text-sm" data-testid="os-takeaway-input" />
+            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={1000} placeholder={slip.result !== "open" ? "What did this slip teach you?" : "A note now; review it after the games"} className="w-full min-w-0 rounded border border-line-strong bg-bg2 px-3 py-2 text-base text-ink placeholder:text-faint md:text-sm" data-testid="os-takeaway-input" />
           </label>
           <Button type="submit" disabled={!text.trim() || save.isPending} data-testid="os-takeaway-save">
             {save.isPending ? "Saving…" : current ? "Add takeaway" : "Save takeaway"}
@@ -88,8 +87,12 @@ function Takeaway({ slip, owner }: { slip: OwnerSlip; owner: boolean }) {
   );
 }
 
+const SETTLED = new Set(["win", "loss", "push", "void"]);
+const SLIP_WORD: Record<string, string> = { win: "Settled: won", loss: "Settled: lost", push: "Settled: push", void: "Settled: void", unresolved: "Not graded yet", open: "Not settled" };
+
 function SlipRow({ s, owner }: { s: OwnerSlip; owner: boolean }) {
-  const settled = Boolean(s.result);
+  const settled = SETTLED.has(s.result);
+  const graded = s.result !== "open" && s.leg_results.length > 0;
   const pct = s.stake !== null && s.bankroll ? (s.stake / s.bankroll) * 100 : null;
   return (
     <li className="border-b border-line py-3" data-testid="os-slip" data-slip-id={s.id} data-settled={settled ? "1" : "0"}>
@@ -97,7 +100,7 @@ function SlipRow({ s, owner }: { s: OwnerSlip; owner: boolean }) {
         <h3 className="text-base font-bold text-ink">
           Slip #{s.id}, {s.kind === "moneyline" ? "moneylines" : "player props"}, {s.legs.length} {s.legs.length === 1 ? "leg" : "legs"}
         </h3>
-        <span className={cn("slot", settled ? "text-ink" : "text-warn")}>{settled ? "Settled" : "Not settled"}</span>
+        <span className={cn("slot", settled ? "text-ink" : "text-warn")}>{SLIP_WORD[s.result] ?? s.result}</span>
       </div>
       <p className="text-sm text-soft">
         {s.book ?? "Book not recorded"}, slip price <span className="num font-semibold text-ink">{fmtAmerican(s.price) ?? "not recorded"}</span>
@@ -110,7 +113,7 @@ function SlipRow({ s, owner }: { s: OwnerSlip; owner: boolean }) {
       </p>
       <p className="text-2xs text-muted">
         Logged {fmtDateTimeET(s.created_at) ?? "—"}
-        {s.result ? `; settled ${fmtDateTimeET(s.result.settled_at) ?? "—"}` : ""}
+        {s.settled_at ? `; graded ${fmtDateTimeET(s.settled_at) ?? "—"}` : ""}
       </p>
       <ol className="mt-2 grid gap-1" data-testid="os-legs">
         {s.legs.map((l, i) => (
@@ -118,13 +121,13 @@ function SlipRow({ s, owner }: { s: OwnerSlip; owner: boolean }) {
             <span className="num text-2xs font-bold text-muted">{i + 1}</span>
             <span className="min-w-0">
               <span className="block text-sm text-ink">
-                {l.label}
+                {l.label ?? "Leg not labelled"}
                 <span className="num text-muted">
                   {" "}
                   {l.book ?? ""} {fmtAmerican(l.price_paid) ?? ""}
                 </span>
               </span>
-              <LegResult r={s.result?.legs[i]} />
+              <LegResult r={graded ? s.leg_results[i] : undefined} />
             </span>
           </li>
         ))}
@@ -135,7 +138,27 @@ function SlipRow({ s, owner }: { s: OwnerSlip; owner: boolean }) {
   );
 }
 
+function BatchRow({ b }: { b: OwnerSlipBatch }) {
+  return (
+    <tr className="border-b border-line">
+      <th scope="row" className="py-1.5 text-left font-semibold">
+        {b.batch}
+        <span className="block text-2xs font-normal text-muted">{b.complete ? "complete" : "in progress"}</span>
+      </th>
+      <td className="num py-1.5 text-right">{b.slips}</td>
+      <td className="num py-1.5 text-right">
+        {b.wins}–{b.losses} <span className="text-muted">({fmtPct(b.slip_hit_rate, 0) ?? "—"})</span>
+      </td>
+      <td className="num py-1.5 text-right">{b.legs}</td>
+      <td className="num py-1.5 text-right">
+        {b.leg_wins}–{b.leg_losses} <span className="text-muted">({fmtPct(b.leg_hit_rate, 0) ?? "—"})</span>
+      </td>
+    </tr>
+  );
+}
+
 function BatchSummary({ d }: { d: OwnerSlipSummary }) {
+  const rows = [...d.batches, ...(d.current ? [d.current] : [])];
   return (
     <section aria-labelledby="os-batch-title" data-testid="os-summary">
       <div className="border-b-2 border-ink pb-1.5">
@@ -144,13 +167,14 @@ function BatchSummary({ d }: { d: OwnerSlipSummary }) {
         </h2>
       </div>
       <p className="mt-2 text-sm text-soft">
-        <span className="num font-semibold text-ink">{d.n_slips}</span> logged, <span className="num font-semibold text-ink">{d.n_settled}</span> settled. Judge the process on batches of {d.batch_size} or more, not on single slips.
+        <span className="num font-semibold text-ink">{d.logged}</span> logged, <span className="num font-semibold text-ink">{d.settled}</span> settled, <span className="num font-semibold text-ink">{d.open}</span> open. Judge the process on batches of {d.batch_size} or more, not on single slips.
       </p>
-      {!d.enough || !d.batches.length ? (
+      {!d.enough && (
         <p className="mt-1 text-base font-semibold text-ink" data-testid="os-not-enough">
-          {d.message ?? `Not enough slips yet: ${d.n_settled} of ${d.batch_size} settled for the first batch.`}
+          {d.message ?? `Not enough slips yet: ${d.settled} of ${d.batch_size} settled.`}
         </p>
-      ) : (
+      )}
+      {d.enough && rows.length > 0 && (
         <div className="mt-2 overflow-x-auto" role="region" aria-label="Batch summary table" tabIndex={0}>
           <table className="w-full min-w-[420px] text-sm" data-testid="os-batches">
             <caption className="sr-only">Your settled slips in batches of {d.batch_size}</caption>
@@ -158,27 +182,14 @@ function BatchSummary({ d }: { d: OwnerSlipSummary }) {
               <tr>
                 <th scope="col" className="text-left">Batch</th>
                 <th scope="col" className="text-right">Slips</th>
-                <th scope="col" className="text-right">All legs correct</th>
+                <th scope="col" className="text-right">Slips won–lost</th>
                 <th scope="col" className="text-right">Legs</th>
-                <th scope="col" className="text-right">Legs correct</th>
+                <th scope="col" className="text-right">Legs won–lost</th>
               </tr>
             </thead>
             <tbody>
-              {d.batches.map((b) => (
-                <tr key={b.batch} className="border-b border-line">
-                  <th scope="row" className="py-1.5 text-left font-semibold">
-                    {b.batch}
-                    {b.first_slip_id !== undefined && <span className="num block text-2xs font-normal text-muted">#{b.first_slip_id}–#{b.last_slip_id}</span>}
-                  </th>
-                  <td className="num py-1.5 text-right">{b.n_settled}</td>
-                  <td className="num py-1.5 text-right">
-                    {b.slips_all_correct} <span className="text-muted">({fmtPct(b.slip_rate, 0) ?? "—"})</span>
-                  </td>
-                  <td className="num py-1.5 text-right">{b.n_legs}</td>
-                  <td className="num py-1.5 text-right">
-                    {b.legs_correct} <span className="text-muted">({fmtPct(b.leg_rate, 0) ?? "—"})</span>
-                  </td>
-                </tr>
+              {rows.map((b) => (
+                <BatchRow key={b.batch} b={b} />
               ))}
             </tbody>
           </table>
