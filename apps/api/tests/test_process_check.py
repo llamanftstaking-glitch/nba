@@ -351,7 +351,7 @@ def test_slip_checks(app):
         out = {c["name"]: c for c in PC.slip_checks(cx, "props", legs, body, None)}
         assert out["Leg count"]["status"] == "pass" and out["One leg per game"]["status"] == "pass"   # different teams
         assert out["One player per slip"]["status"] == "pass" and out["Player not on two slips"]["status"] == "not_available"
-        assert "Stake 1-3% of bankroll" not in out
+        assert "Amount 1-3% of bankroll" not in out
         legs = [_sleg(1, hm, "S0"), _sleg(2, hm, "S0")]                                     # teammates, no stored correlation
         assert {c["name"]: c for c in PC.slip_checks(cx, "props", legs, body, None)}["One leg per game"]["status"] == "flag"
         legs = [_sleg(1, hm, "S0"), _sleg(1, hm, "S0", "player_reb")]
@@ -424,7 +424,7 @@ def test_process_check_props_end_to_end_writes_nothing(app):
     assert by[ids["reb_backed"]][15]["status"] == "flag"
     assert by[ids["pts_kalshi"]][7]["data"]["projected_margin"] == -12.0
     sc = {x["name"]: x for x in out["slip_checks"]}
-    assert sc["One leg per game"]["status"] == "flag" and sc["Stake 1-3% of bankroll"]["status"] == "info"   # teammates, no stored correlation
+    assert sc["One leg per game"]["status"] == "flag" and sc["Amount 1-3% of bankroll"]["status"] == "info"   # teammates, no stored correlation
     total = sum(len(x["checks"]) for x in out["legs"]) + len(out["slip_checks"])
     assert sum(out["summary"].values()) == total and set(out["summary"]) >= {"pass", "flag", "fail", "not_available"}
     assert _row_counts() == before                                                  # writes nothing (not even an audit row)

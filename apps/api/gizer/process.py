@@ -288,7 +288,7 @@ def _rate(series: pd.Series, side: str, line: float) -> tuple[int, int, int]:
 
 # ---------------------------------------------------------------- props checks
 def step2_recent_form(cx: Ctx, leg: dict, g: Game) -> dict:
-    name = "Last 20 games: hit rate and averages"
+    name = "Last 20 games: rate past the line and averages"
     df = cx.frame(leg["player_id"], g.game_date)
     stat, side, line = leg["stat"], leg["side"], leg["line"]
     if df.empty or len(df) < TH["l20_min_n"]:
@@ -301,7 +301,7 @@ def step2_recent_form(cx: Ctx, leg: dict, g: Game) -> dict:
     data = {"n": n, "hits": hits, "pushes": pushes, "hit_rate": round(rate, 3), "line": line, "side": side,
             "l20_avg": _r(l20_avg), "long_term_avg": _r(lt_avg), "long_term_n": int(len(df)),
             "note": "Appearances only; a missed game is not a zero. A historical frequency is not a probability."}
-    txt = (f"{side.capitalize()} {line:g} hit in {hits} of the last {n} appearances ({_pct(rate)}); last-{n} average "
+    txt = (f"{side.capitalize()} {line:g} went past the line in {hits} of the last {n} appearances ({_pct(rate)}); last-{n} average "
            f"{l20_avg:.1f}, long-term average {lt_avg:.1f} over {len(df)} appearances.")
     if rate < 0.5:
         return check(2, name, "flag", txt + " Under half of recent games cleared this line.", data)
@@ -531,7 +531,7 @@ def order_book(cx: Ctx, leg: dict, step: int) -> dict:
            + (f", spread ${spread:.2f}" if spread is not None else "") + f"; estimated fee ${fee:.3f} per contract "
            f"(observed {sn.observed_at:%Y-%m-%d %H:%M} UTC).")
     if (size is not None and size < TH["thin_book_size"]) or (spread is not None and spread > TH["wide_spread"]):
-        return check(step, name, "flag", txt + " Thin or wide book: the owner's rule is a smaller stake or pass.", data)
+        return check(step, name, "flag", txt + " Thin or wide book: the owner's rule is a smaller amount or pass.", data)
     if size is None:
         return check(step, name, "not_available", txt, data)
     return check(step, name, "pass", txt, data)
@@ -761,7 +761,7 @@ def slip_checks(cx: Ctx, kind: str, legs: list[dict], body, owner: str | None) -
         hits = {p: sorted(other_p[p]) for p in pids if p in other_p}
         if hits:
             lab = {x["player_id"]: x["label"] for x in legs if x.get("player_id")}
-            out.append(check(12, "Player not on two slips", "fail", "A late scratch would hit two slips: " + "; ".join(
+            out.append(check(12, "Player not on two slips", "fail", "A late scratch would affect two slips: " + "; ".join(
                 f"{lab[p]} is also on {', '.join(v)}" for p, v in hits.items()), {"overlap": {str(k): v for k, v in hits.items()}}))
         elif compared:
             out.append(check(12, "Player not on two slips", "pass", "No player is on another slip compared.", {}))
@@ -773,7 +773,7 @@ def slip_checks(cx: Ctx, kind: str, legs: list[dict], body, owner: str | None) -
                          ("Not moneylines: " + "; ".join(bad)) if bad else "Every leg is a moneyline.", {}))
         hits = {g: sorted(other_g[g]) for g in gids if g in other_g}
         if hits:
-            out.append(check(13, "Game not on two slips", "fail", "A late scratch would hit two slips: " + "; ".join(
+            out.append(check(13, "Game not on two slips", "fail", "A late scratch would affect two slips: " + "; ".join(
                 f"game {g} is also on {', '.join(v)}" for g, v in hits.items()), {"overlap": hits}))
         elif compared:
             out.append(check(13, "Game not on two slips", "pass", "No game is on another slip compared.", {}))
@@ -786,8 +786,8 @@ def slip_checks(cx: Ctx, kind: str, legs: list[dict], body, owner: str | None) -
         pct = stake / bank
         lo, hi = TH["stake_pct"]
         inside = lo <= pct <= hi
-        out.append(check(16, "Stake 1-3% of bankroll", "info",
-                         f"Stake is {pct:.1%} of the bankroll you entered: {'within' if inside else 'outside'} your 1-3% rule. "
+        out.append(check(16, "Amount 1-3% of bankroll", "info",
+                         f"Amount is {pct:.1%} of the bankroll you entered: {'within' if inside else 'outside'} your 1-3% rule. "
                          "Recorded only; GIZER does not size stakes.", {"stake_pct": round(pct, 4), "within_rule": inside}))
     return out
 
@@ -827,7 +827,7 @@ def process_check(s, body, owner: str | None = None) -> dict:
             "thresholds": {k: v for k, v in TH.items()},
             "notes": ["Your process, checked against stored data. A flag or fail never blocks anything and never changes a "
                       "model probability; model numbers come only from the stored research edition.",
-                      "Historical hit rates count appearances only and are descriptive, not probabilities.",
+                      "Historical rates past the line count appearances only and are descriptive, not probabilities.",
                       "Research and paper testing only. GIZER does not place, size or recommend wagers."]}
 
 
@@ -972,7 +972,7 @@ def owner_slip_summary(s, owner: str | None) -> dict:
             "batches": [batch(i + 1, rows, True) for i, rows in enumerate(full)],
             "current": batch(len(full) + 1, rest, False) if rest else None,
             "notes": ["Your own record of slips placed elsewhere: not GIZER picks and never part of model performance statistics.",
-                      f"Even a batch of {size} is a small sample; a hit rate here is a record, not a probability."]}
+                      f"Even a batch of {size} is a small sample; a rate here is a record, not a probability."]}
 
 
 __all__ = ["process_check", "build_owner_slip", "settle_owner_slips", "owner_slip_summary", "owner_slip_dict", "TH", "timedelta"]
