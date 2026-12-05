@@ -64,6 +64,8 @@ export type Selection = {
   /** Descriptive historical statistics (NOT predictions). null for team/game markets. */
   context: SelectionContext | null;
   origin: QuoteOrigin;
+  /** risk policy 1.5: whether the model estimate reaches the owner's 3–4 leg (80%, or 78–79% backed) and 6 leg (90%) floors */
+  slip_tiers?: SlipTiers | null;
 };
 
 export type LineupStatus = "confirmed" | "projected" | "unknown";
@@ -1220,3 +1222,42 @@ export type ScannerRecord = {
   effective_status?: string;
 };
 export type ScannerResults = { scanner: string; date: string; run: ScannerRun | null; records: ScannerRecord[]; total: number; notes?: string[] };
+
+// ---------- Owner process check and the owner's own slip record (process-check contract, risk policy 1.5) ----------
+export type ProcessStatus = "pass" | "flag" | "fail" | "not_available" | "not_supported" | "info";
+export type ProcessKind = "props" | "moneyline";
+export type ProcessCheckItem = { step: number; name: string; status: ProcessStatus; detail: string; data?: Record<string, unknown> | null };
+export type ProcessLeg = { leg_id: number | string; label: string; player_id: number | null; game_id: string | null; checks: ProcessCheckItem[] };
+export type ProcessCheckBody = { kind: ProcessKind; legs: SlipLegRef[]; slip_size?: number; bankroll?: number; stake?: number; other_slip_ids?: number[] };
+export type ProcessCheckResponse = {
+  kind: ProcessKind;
+  legs: ProcessLeg[];
+  slip_checks: ProcessCheckItem[];
+  summary: { pass: number; flag: number; fail: number; not_available: number; [k: string]: number };
+  notes?: string[];
+};
+/** A selection's place against the owner's slip-size floors (risk policy 1.5). Older API: absent. */
+export type SlipTiers = { legs_3_4: boolean; legs_6: boolean };
+
+export type OwnerSlipLeg = { label: string; player_id: number | null; game_id: string | null; market: string | null; side: string | null; line: number | null; price_paid: number | null; book: string | null };
+export type OwnerSlipLegResult = { result: string; actual: number | null; minutes: number | null; note?: string | null };
+export type OwnerSlipTakeaway = { text: string; created_at: string };
+export type OwnerSlip = {
+  id: number;
+  created_at: string;
+  kind: string;
+  book: string | null;
+  stake: number | null;
+  bankroll: number | null;
+  price: number | null;
+  legs: OwnerSlipLeg[];
+  notes: string | null;
+  /** the settlement row, written after the final box scores; null before */
+  result?: { settled_at: string; legs: OwnerSlipLegResult[] } | null;
+  /** append-only; the last one is the current takeaway */
+  takeaways?: OwnerSlipTakeaway[];
+  takeaway?: string | null;
+};
+export type OwnerSlipBody = { kind: ProcessKind; book: string; stake: number | null; bankroll: number | null; price: number | null; legs: OwnerSlipLeg[]; notes: string | null };
+export type OwnerSlipBatch = { batch: number; n_slips: number; n_settled: number; slips_all_correct: number; slip_rate: number | null; n_legs: number; legs_correct: number; leg_rate: number | null; first_slip_id?: number; last_slip_id?: number };
+export type OwnerSlipSummary = { batch_size: number; n_slips: number; n_settled: number; enough: boolean; message: string | null; batches: OwnerSlipBatch[]; notes?: string[] };

@@ -14,6 +14,7 @@ import { fmtDateTimeET, fmtInterval, fmtPct, fmtTimeET } from "@/lib/format";
 import { useMe } from "@/lib/queries";
 import type { SavedSlip, SlipEvaluation } from "@/lib/types";
 import { fmtPrice, legLabel, legRef, teamsOf, type SlipLeg } from "./model";
+import { ProcessCheck } from "./process-check";
 import { useSlip } from "./slip-store";
 
 const DEP_LABEL: Record<string, string> = { same_game: "Same game", same_team: "Same team", same_player: "Same player" };
@@ -221,7 +222,7 @@ function SavedSlips({ owner }: { owner: boolean }) {
 }
 
 /** The research slip: legs, the API's check of them, and what can be done with it. Never a bet. */
-export function SlipPanel({ heading = true, beforeJarvis }: { heading?: boolean; beforeJarvis?: (open: () => void) => void }) {
+export function SlipPanel({ heading = true, beforeJarvis, onOpenMySlips }: { heading?: boolean; beforeJarvis?: (open: () => void) => void; onOpenMySlips?: () => void }) {
   const slip = useSlip();
   const me = useMe();
   const jarvis = useJarvisPanel();
@@ -278,6 +279,9 @@ export function SlipPanel({ heading = true, beforeJarvis }: { heading?: boolean;
             ) : (
               <Evaluation e={ev.data} />
             )}
+          </div>
+          <div className="border-t border-line pt-3">
+            <ProcessCheck legs={slip.legs} owner={owner} onOpenMySlips={onOpenMySlips} />
           </div>
           <div className="grid gap-3 border-t border-line pt-3">
             <div>

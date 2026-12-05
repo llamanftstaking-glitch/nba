@@ -20,6 +20,7 @@ import { fmtDate, fmtLine, fmtTimeET, statLabel } from "@/lib/format";
 import type { ParlayCategory, ParlaySlateGame } from "@/lib/types";
 import { BookFilters, GameHeader, GameList, GameStrip } from "./games";
 import { MarketsView } from "./markets";
+import { MySlipsView } from "./owner-slips";
 import { BOOK_ORDER, bookOfProvider, fmtPrice } from "./model";
 import { ScannerView } from "./scanners";
 import { SlipPanel } from "./slip";
@@ -31,6 +32,7 @@ const VIEWS = [
   { id: "top_one", label: "Top one per game" },
   { id: "top_two", label: "Top two per game" },
   { id: "compare", label: "Market comparison" },
+  { id: "my_slips", label: "My slips" },
 ] as const;
 type ViewId = (typeof VIEWS)[number]["id"];
 const SCANNER_OF: Partial<Record<ViewId, string>> = { master_leg: "master_leg", top_one: "top_one", top_two: "top_two" };
@@ -309,7 +311,9 @@ function Workspace() {
     </>
   );
 
-  const content = !game ? null : view === "markets" ? (
+  const content = view === "my_slips" ? (
+    <MySlipsView />
+  ) : !game ? null : view === "markets" ? (
     <div className="grid gap-4 [&>*]:min-w-0">
       <GameHeader g={game} />
       <FanDuelFetch game={game} connected={Boolean(providers.find((p) => bookOfProvider(p.name) === "FanDuel")?.connected)} />
@@ -352,7 +356,7 @@ function Workspace() {
             </DLink>
           </div>
           <div role="tabpanel" id={panelId("pp-view")} aria-labelledby={tabId("pp-view", view)} className="pt-4" data-testid="pp-view-panel">
-            {slate.isPending ? <LoadingState label="Loading the slate" /> : slate.isError ? <ErrorState error={slate.error} onRetry={() => void slate.refetch()} title="Could not load the slate" /> : games.length === 0 ? <EmptyState title="No games on this date.">Pick another date with the date control.</EmptyState> : content}
+            {view === "my_slips" ? content : slate.isPending ? <LoadingState label="Loading the slate" /> : slate.isError ? <ErrorState error={slate.error} onRetry={() => void slate.refetch()} title="Could not load the slate" /> : games.length === 0 ? <EmptyState title="No games on this date.">Pick another date with the date control.</EmptyState> : content}
           </div>
           {/* phones: book filters below the rows */}
           {providers.length > 0 && (
@@ -373,7 +377,7 @@ function Workspace() {
         </main>
         {desktop && (
           <aside className="overflow-y-auto border-l border-line bg-bg2 px-5 py-4" aria-label="Research slip" data-testid="pp-right">
-            <SlipPanel />
+            <SlipPanel onOpenMySlips={() => setView("my_slips")} />
           </aside>
         )}
       </div>
@@ -395,6 +399,10 @@ function Workspace() {
                   beforeJarvis={(go) => {
                     setSlipOpen(false);
                     window.setTimeout(go, 50);
+                  }}
+                  onOpenMySlips={() => {
+                    setSlipOpen(false);
+                    setView("my_slips");
                   }}
                 />
               </div>

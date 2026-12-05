@@ -53,6 +53,11 @@ import type {
   ScannerResults,
   SlipEvaluation,
   SlipLegRef,
+  OwnerSlip,
+  OwnerSlipBody,
+  OwnerSlipSummary,
+  ProcessCheckBody,
+  ProcessCheckResponse,
 } from "./types";
 
 const BASE = "/api/v1";
@@ -220,9 +225,9 @@ export const api = {
   commandCenter: (date?: string) => get<CommandCenter>("/command-center", { date }),
   games: (date?: string) => get<{ date: string; games: GameCard[] }>("/games", { date }),
   game: (id: string) => get<GameDetail>(`/games/${encodeURIComponent(id)}`),
-  selections: (p: { date?: string; classification?: string; market?: string; game_id?: string; ranked?: boolean; q?: string; limit?: number; offset?: number }) =>
+  selections: (p: { date?: string; classification?: string; market?: string; game_id?: string; ranked?: boolean; q?: string; limit?: number; offset?: number; slip_ready?: 3 | 6 }) =>
     get<SelectionsResponse>("/selections", p),
-  picksByStat: (p: { date?: string; per_stat?: number }) => get<StatBoardsResponse>("/picks/by-stat", p),
+  picksByStat: (p: { date?: string; per_stat?: number; slip_ready?: 3 | 6 }) => get<StatBoardsResponse>("/picks/by-stat", p),
   combos: (p: { date?: string; category: string }) => get<CombosResponse>("/combos", p),
   editions: (date?: string) => get<{ items: EditionListItem[] }>("/editions", { date }),
   edition: (id: number) => get<EditionDetail>(`/editions/${id}`),
@@ -289,4 +294,14 @@ export const api = {
     return Array.isArray(r) ? r : (r.items ?? []);
   },
   scannerResults: (id: string, date?: string) => get<ScannerResults>(`/scanners/${encodeURIComponent(id)}/results`, { date }),
+
+  // Owner process check (read-only on the server; POST only because it takes a body) and the owner's own slip record
+  processCheck: (body: ProcessCheckBody) => post<ProcessCheckResponse>("/process/check", body),
+  ownerSlips: async (): Promise<OwnerSlip[]> => {
+    const r = await get<OwnerSlip[] | { items: OwnerSlip[] }>("/owner-slips");
+    return Array.isArray(r) ? r : (r.items ?? []);
+  },
+  ownerSlipLog: (body: OwnerSlipBody) => post<OwnerSlip>("/owner-slips", body),
+  ownerSlipTakeaway: (id: number, takeaway: string) => post<unknown>(`/owner-slips/${id}/takeaway`, { takeaway }),
+  ownerSlipSummary: () => get<OwnerSlipSummary>("/owner-slips/summary"),
 };

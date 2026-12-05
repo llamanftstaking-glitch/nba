@@ -13,6 +13,7 @@ import { fmtDateTimeET, titleCase } from "@/lib/format";
 import { useGames, useSelections } from "@/lib/queries";
 import { useDebounced } from "@/lib/use-debounced";
 import { StatBoards } from "@/components/stat-boards";
+import { SLIP_READY_EMPTY, SlipReadyFilter, slipReadyParam, type SlipReady } from "@/components/slip-ready";
 
 const LIMIT = 25;
 const TABS = [
@@ -31,6 +32,7 @@ export default function PicksPage() {
   const [text, setText] = useState("");
   const [game, setGame] = useState("");
   const [offset, setOffset] = useState(0);
+  const [slipReady, setSlipReady] = useState<SlipReady>("");
   const search = useDebounced(text.trim(), 300);
   const games = useGames(date);
   const ranked = tab === "ranked";
@@ -38,7 +40,7 @@ export default function PicksPage() {
   // Top picks: the API's ranked view (at most five per game). Every other tab is paged, 25 at a time.
   const q = useSelections(
     ranked || byStat
-      ? { date, ranked: true, q: search || undefined, game_id: game || undefined, limit: 200 }
+      ? { date, ranked: true, q: search || undefined, game_id: game || undefined, limit: 200, slip_ready: ranked ? slipReadyParam(slipReady) : undefined }
       : { date, classification: tab, q: search || undefined, game_id: game || undefined, limit: LIMIT, offset },
   );
   const counts = q.data?.counts;
@@ -61,8 +63,14 @@ export default function PicksPage() {
         }
       />
       <Tabs label="Selection view" scroll value={tab} onChange={(v) => { setTab(v); reset(); }} items={TABS.map(([id, label]) => ({ id, label, count: count(id) }))} />
+      {(ranked || byStat) && (
+        <div className="grid gap-1">
+          <SlipReadyFilter value={slipReady} onChange={setSlipReady} />
+          <p className="max-w-[70ch] text-xs text-muted">Your slip-size floors applied to the model estimate: every leg of a 3–4 leg slip at 80% or more (78–79% only when the interval, evidence and sample clearly back it), every leg of a 6 leg slip at 90% or more. A floor is not a top-pick rule and not advice.</p>
+        </div>
+      )}
       {byStat ? (
-        <StatBoards date={date} />
+        <StatBoards date={date} slipReady={slipReady} />
       ) : (
       <>
       <div className="grid grid-cols-2 gap-3 sm:max-w-xl">
@@ -88,7 +96,11 @@ export default function PicksPage() {
                 Selections appear here after the first edition of the day is published.
               </EmptyState>
             ) : d.items.length === 0 ? (
-              <EmptyState title={search || game ? "No selection matches these filters." : meta[2]} />
+              ranked && slipReady && !search && !game ? (
+                <EmptyState title={SLIP_READY_EMPTY[slipReady]}>Most slates have none. Zero is a valid outcome; choose All to see every top pick.</EmptyState>
+              ) : (
+                <EmptyState title={search || game ? "No selection matches these filters." : meta[2]} />
+              )
             ) : ranked ? (
               <>
                 <SelectionsByGame items={d.items} perGame={5} />

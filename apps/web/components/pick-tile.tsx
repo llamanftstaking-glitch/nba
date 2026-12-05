@@ -4,6 +4,7 @@ import { ChevronUp } from "lucide-react";
 import { useState } from "react";
 import { PlayerAvatar } from "@/components/player-avatar";
 import { SelectionCard } from "@/components/selection-card";
+import { TierMark } from "@/components/slip-ready";
 import { SubjectMark } from "@/components/subject-mark";
 import { cn } from "@/lib/cn";
 import { fmtAmerican, fmtLine, fmtNum, fmtPct, fmtSignedPct, propMarketName } from "@/lib/format";
@@ -73,6 +74,7 @@ export function PickTile({ s, showGame = true, showSave = true }: { s: Selection
             {player && <span className="block truncate text-sm text-soft">{propTitle(s.market, s.market_label)}</span>}
             {showGame && <span className="block truncate text-sm text-muted">{s.game_label}</span>}
             {s.invalidated && <span className="block text-sm font-semibold text-bad">Invalidated</span>}
+            <TierMark s={s} className="mt-0.5" />
           </span>
         </span>
         <span className="order-last col-span-2 grid grid-cols-4 gap-2 md:order-none md:col-span-1">

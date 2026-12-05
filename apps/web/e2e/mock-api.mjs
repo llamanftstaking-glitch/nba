@@ -103,6 +103,13 @@ function sel(o) {
         : { l5: +(o.projection * 1.04).toFixed(1), l10: +(o.projection * 0.99).toFixed(1), l20: +(o.projection * 0.97).toFixed(1), season_avg: +(o.projection * 0.96).toFixed(1), proj_min: 33, lineup_role: "starter", lineup_status: "projected" }
       : null,
     origin: o.origin ?? "provider",
+    // risk policy 1.5: the owner's slip-size floors, from the stored probability only (FIXTURE rule as in the contract)
+    get slip_tiers() {
+      const p = this.prob;
+      if (p == null) return { legs_3_4: false, legs_6: false };
+      const backed = this.prob_low != null && this.breakeven != null && this.prob_low >= this.breakeven + 0.05 && (this.evidence_score ?? 0) >= 80 && (this.sample_size ?? 0) >= 20;
+      return { legs_3_4: p >= 0.8 || (p >= 0.78 && backed), legs_6: p >= 0.9 };
+    },
   };
 }
 
@@ -713,6 +720,8 @@ function selectionsPage(all, q) {
   if (c === "qualified") items = items.filter(isQual);
   else if (c) items = items.filter((x) => x.classification === c);
   if (q.get("ranked") === "true") items = items.filter((x) => isQual(x) && x.rank_in_game != null && x.rank_in_game <= 5);
+  if (q.get("slip_ready") === "3") items = items.filter((x) => x.slip_tiers?.legs_3_4);
+  else if (q.get("slip_ready") === "6") items = items.filter((x) => x.slip_tiers?.legs_6);
   const limit = Math.max(1, Math.min(1000, Number(q.get("limit") ?? 200)));
   const offset = Math.max(0, Number(q.get("offset") ?? 0));
   return { items: items.slice(offset, offset + limit), total: items.length, counts };
@@ -775,7 +784,8 @@ const lchanges = () => Array.from({ length: 200 }, (_, i) => ({ type: i % 2 ? "m
 const BOARD_MARKETS = [["player_pts", "Points"], ["player_reb", "Rebounds"], ["player_ast", "Assists"], ["player_fg3m", "Three-pointers made"], ["player_stl", "Steals"], ["player_blk", "Blocks"], ["player_tov", "Turnovers"], ["player_pra", "Points + Rebounds + Assists"], ["player_pr", "Points + Rebounds"], ["player_pa", "Points + Assists"], ["player_ra", "Rebounds + Assists"], ["spread", "Spread"], ["moneyline", "Moneyline"], ["total", "Game total"]];
 function statBoards(sels, edition, date, q) {
   const per = Number(q.get("per_stat") || 10);
-  const ok = sels.filter((x) => isQual(x) && (x.prob ?? 0) >= 0.55).sort((a, b) => (b.prob_low - b.breakeven) - (a.prob_low - a.breakeven) || b.prob - a.prob);
+  const ready = q.get("slip_ready");
+  const ok = sels.filter((x) => isQual(x) && (x.prob ?? 0) >= 0.55 && (ready === "3" ? x.slip_tiers?.legs_3_4 : ready === "6" ? x.slip_tiers?.legs_6 : true)).sort((a, b) => (b.prob_low - b.breakeven) - (a.prob_low - a.breakeven) || b.prob - a.prob);
   const boards = BOARD_MARKETS.map(([m, label]) => { const xs = ok.filter((x) => x.market === m); return { market: m, stat: m.startsWith("player_") ? m.slice(7) : null, label, kind: m.startsWith("player_") ? "player" : "game", total: xs.length, items: xs.slice(0, per) }; });
   return { date, edition, policy: "gizer-risk-1.3", min_prob: 0.55, boards, notes: ["FIXTURE note: same rules as top picks, not capped at five per game.", "FIXTURE note: a model estimate is not an observed hit rate."] };
 }
@@ -1881,6 +1891,232 @@ function parlayRoute(method, path, q, body, role) {
 }
 
 
+// ---------- Owner process check and the owner's own slip record (FIXTURE) ----------
+// Shapes follow the process-check contract (POST /process/check, /owner-slips, risk policy 1.5 slip_tiers).
+// Every number is FIXTURE: counts past the line come from the FIXTURE game logs above, probabilities only from the
+// FIXTURE Selection rows, and defence ranks, margins, records and order-book sizes are synthetic constants below.
+// No sentence uses outcome wording before settlement; only the FIXTURE settlement rows carry results.
+const PC = { extra: false };
+const asExtra = (id, o) => { const x = sel(o); x.id = id; x.key = `FIXTURE-${o.game_id}-${o.market}-${id}`; return x; };
+// Served only after POST /__mock/process {"extra":true}: three FIXTURE picks that reach the slip floors, so the
+// Slip-ready filter and the tier marks can be exercised without changing the counts other sections assert.
+const PC_EXTRA = [
+  asExtra(9901, { ...G3, market: "player_reb", market_label: "FIXTURE Player E Over 9.5 REB", subject_id: 9005, subject_name: "FIXTURE Player E", team_abbr: "DEN", side: "over", line: 9.5, price_american: -320, book: "FIXTUREBOOK", projection: 12.6, prob: 0.912, breakeven: 0.762, sample_size: 64, evidence_score: 86, classification: "high_confidence", rank: 2 }),
+  asExtra(9902, { ...G1, market: "player_ast", market_label: "FIXTURE Player A Over 6.5 AST", subject_id: 9001, subject_name: "FIXTURE Player A", team_abbr: "DET", side: "over", line: 6.5, price_american: -260, book: "FIXTUREBOOK", projection: 8.7, prob: 0.834, breakeven: 0.722, sample_size: 58, evidence_score: 81, classification: "standard", rank: 3 }),
+  asExtra(9903, { ...G1, market: "player_reb", market_label: "FIXTURE Player B Over 5.5 REB", subject_id: 9002, subject_name: "FIXTURE Player B", team_abbr: "ORL", side: "over", line: 5.5, price_american: -210, book: "FIXTUREBOOK", projection: 8.0, prob: 0.786, breakeven: 0.677, sample_size: 31, evidence_score: 82, classification: "standard", rank: 4 }),
+];
+for (const x of PC_EXTRA) SEL_BY_ID.set(x.id, x);
+const todaySels = () => (PC.extra ? [...TODAY_SELECTIONS, ...PC_EXTRA] : TODAY_SELECTIONS);
+
+// Thin legs (1+ steals, 1+ threes): DraftKings milestones held only for the process check, never on the board.
+const pcObs = (id, o) => { const row = { id, provider: "espn_dk", provider_label: PP_PROVIDER_LABEL.espn_dk, book: "DraftKings", provider_market_id: `FIX-DKM-${o.player_id}-${o.stat}-1`, game_id: o.game_id, player_id: o.player_id, team_id: null, opponent_team_id: null, market: `player_${o.stat}`, stat: o.stat, contract: "milestone", side: "over", threshold: 1, comparator: "gte", line: 0.5, price_american: o.price, price_decimal: +dec(o.price).toFixed(3), price_format: "american", status: "open", rules_text: null, original_description: `FIXTURE: 1+ ${PP_STAT_NAME[o.stat].toLowerCase()}`, source_updated_at: iso(25), observed_at: iso(22), change: "new", interpretation: "normalized", interpretation_note: null }; OBS_BY_ID.set(id, row); return row; };
+pcObs(49001, { game_id: "FIX-G1", player_id: 9001, stat: "stl", price: -340 });
+pcObs(49002, { game_id: "FIX-G3", player_id: 9024, stat: "fg3m", price: -300 });
+
+const PC_DEF_RANK = { ORL: 4, BOS: 3, NYK: 8, DEN: 18, DET: 22, LAL: 25 };
+const PC_MARGIN = { "FIX-G1": { ORL: 3.0, DET: -3.0 }, "FIX-G2": { NYK: 11.5, BOS: -11.5 }, "FIX-G3": { DEN: 6.0, LAL: -6.0 } };
+const PC_LAST5 = { DET: "2–3", ORL: "4–1", BOS: "1–4", NYK: "3–2", LAL: "1–4", DEN: "4–1" };
+const PC_VENUE = { DET: "road 5–6", ORL: "home 8–3", BOS: "road 6–5", NYK: "home 7–4", LAL: "road 4–7", DEN: "home 9–2" };
+const PC_SCORING = new Set(["pts", "ast", "pa", "pra"]);
+const pct0 = (v) => `${Math.round(v * 100)}%`;
+const fmtET = (s) => new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }).format(new Date(s)) + " ET";
+const PCC = (step, name, status, detail, data) => ({ step, name, status, detail, data: data ?? null });
+
+function pcResolve(ref, n) {
+  if (ref.selection_id != null) {
+    const x = SEL_BY_ID.get(Number(ref.selection_id));
+    if (!x) return { __status: 404, ...err("not_found", `Leg ${n}: selection not found.`) };
+    const stat = x.market.startsWith("player_") ? x.market.slice(7) : null;
+    return { sel: x, player_id: stat ? x.subject_id : null, team: x.team_abbr, stat, market: x.market, side: x.side, line: x.line, book: selBook(x) ?? "Book not recorded", game_id: x.game_id, label: `${x.market_label} (${selBook(x) ?? "book not recorded"})` };
+  }
+  const o = OBS_BY_ID.get(Number(ref.market_observation_id));
+  if (!o) return { __status: 404, ...err("not_found", `Leg ${n}: market observation not found.`) };
+  const side = { yes: "over", no: "under" }[o.side] ?? o.side;
+  const p = PP_PLAYERS.find((x) => x.id === o.player_id);
+  const [x] = ppResolve(o);
+  return { sel: x, player_id: o.player_id, team: p?.team ?? null, stat: o.stat, market: o.market, side, line: o.line, book: o.book, game_id: o.game_id, label: `${p?.name ?? "Player"} ${side === "over" ? "Over" : "Under"} ${o.line} ${PP_STAT_SHORT[o.stat] ?? o.stat} (${o.book})` };
+}
+
+function pcFloor(prob, size, sel) {
+  if (prob == null) return PCC(9, "Price floor", "not_available", "No model probability for this exact line in the latest edition, so the floor cannot be checked.", { slip_size: size });
+  if (size === 3 || size === 4) {
+    const backed = sel.prob_low != null && sel.breakeven != null && sel.prob_low >= sel.breakeven + 0.05 && (sel.evidence_score ?? 0) >= 80 && (sel.sample_size ?? 0) >= 20;
+    if (prob >= 0.8) return PCC(9, "Price floor", "pass", `Model estimate ${pct0(prob)} is at or above the 80% floor for a ${size}-leg slip.`, { prob, floor: 0.8, slip_size: size });
+    if (prob >= 0.78 && backed) return PCC(9, "Price floor", "pass", `Model estimate ${pct0(prob)} is in the 78–79% band and clearly backed (interval low, evidence and sample), allowed for a ${size}-leg slip.`, { prob, floor: 0.8, slip_size: size, backed: true });
+    return PCC(9, "Price floor", "fail", `Model estimate ${pct0(prob)} is below the 80% floor for a ${size}-leg slip.`, { prob, floor: 0.8, slip_size: size, backed });
+  }
+  if (size >= 6) return PCC(9, "Price floor", prob >= 0.9 ? "pass" : "fail", `Model estimate ${pct0(prob)} is ${prob >= 0.9 ? "at or above" : "below"} the 90% floor for a ${size}-leg slip.`, { prob, floor: 0.9, slip_size: size });
+  return PCC(9, "Price floor", "info", `No floor is set for a ${size}-leg slip; the model estimate is ${pct0(prob)}.`, { prob, slip_size: size });
+}
+
+function pcPropLeg(r, size) {
+  const checks = [];
+  const g = PP_GAME(r.game_id);
+  const prob = r.sel?.prob ?? null;
+  if (!r.stat) {
+    const na = (step, name) => PCC(step, name, "not_available", "This step is for player legs; this leg is a game line.");
+    checks.push(na(2, "Last 20 games"), na(3, "Home and away split"), na(4, "Season average and league rank"), na(5, "Opponent defence"), na(6, "Minutes projection"), na(7, "Blowout risk"), na(8, "Team momentum"));
+  } else {
+    const logs = LOGS.get(r.player_id) ?? [];
+    const val = (x) => statOf(x, r.stat);
+    const past = (x) => (r.side === "under" ? val(x) < r.line : val(x) > r.line);
+    const l20 = logs.slice(0, 20);
+    const mean = (xs) => (xs.length ? +(xs.reduce((a, x) => a + val(x), 0) / xs.length).toFixed(1) : null);
+    if (l20.length < 5) checks.push(PCC(2, "Last 20 games", "not_available", `Only ${l20.length} appearances are stored; at least 5 are needed.`, { n_l20: l20.length }));
+    else {
+      const c = l20.filter(past).length, rate = c / l20.length, lt = mean(logs), l20a = mean(l20);
+      checks.push(PCC(2, "Last 20 games", rate >= 0.55 ? "pass" : "flag", `Past the line in ${c} of ${l20.length} appearances (${pct0(rate)}). Last-20 average ${l20a} against a long-term average of ${lt}; a hot stretch is read toward the long-term figure.`, { n_l20: l20.length, cleared_l20: c, rate_l20: +rate.toFixed(3), l20_avg: l20a, long_term_avg: lt }));
+    }
+    const home = g ? g.home.abbr === r.team : null;
+    const at = logs.filter((x) => x.is_home === home).slice(0, 20);
+    if (home === null || at.length < 5) checks.push(PCC(3, "Home and away split", "not_available", `Fewer than 5 appearances at this venue type are stored (n = ${at.length}).`, { venue_n: at.length }));
+    else {
+      const vr = at.filter(past).length / at.length, or = l20.filter(past).length / Math.max(1, l20.length);
+      checks.push(PCC(3, "Home and away split", vr <= or - 0.1 ? "flag" : "pass", `${home ? "At home" : "On the road"}: past the line in ${pct0(vr)} of ${at.length} appearances, against ${pct0(or)} overall.${vr <= or - 0.1 ? " The venue split is weaker than overall form." : ""}`, { venue: home ? "home" : "away", venue_n: at.length, venue_rate: +vr.toFixed(3), venue_avg: mean(at), overall_rate: +or.toFixed(3) }));
+    }
+    const pool = PP_PLAYERS.filter((p) => (LOGS.get(p.id) ?? []).length >= 10).map((p) => ({ id: p.id, v: (LOGS.get(p.id) ?? []).reduce((a, x) => a + statOf(x, r.stat), 0) / (LOGS.get(p.id) ?? [1]).length })).sort((a, b) => b.v - a.v);
+    const rank = pool.findIndex((p) => p.id === r.player_id) + 1, sa = mean(logs);
+    const leader = rank > 0 && rank <= 5 && r.side === "under";
+    if (sa == null) checks.push(PCC(4, "Season average and league rank", "not_available", "No appearances are stored for this player, so there is no season average or rank."));
+    else checks.push(PCC(4, "Season average and league rank", leader ? "flag" : "pass", `Season average ${sa}, rank ${rank || "—"} of ${pool.length} FIXTURE players with 10 or more games.${leader ? " League leader, under leg: do not fade a leader on a soft recent stretch." : ""}`, { season_avg: sa, league_rank: rank || null, rank_pool: pool.length }));
+    const opp = g ? (g.home.abbr === r.team ? g.away.abbr : g.home.abbr) : null;
+    const dr = opp ? PC_DEF_RANK[opp] : null;
+    const tough = dr != null && dr <= 10 && PC_SCORING.has(r.stat) && r.side === "over";
+    checks.push(dr == null ? PCC(5, "Opponent defence", "not_available", "No defensive measure is held for the opponent.") : PCC(5, "Opponent defence", tough ? "flag" : "pass", `${opp} rank ${dr} of 30 by team defensive rating (allowed per game to the position group is not held).${tough ? " A scoring or assists over against a top-10 defence is riskier." : ""}`, { measure: "team defensive rating rank", opp_rank: dr }));
+    const m10 = avg(logs.slice(0, 10), "min");
+    if (m10 == null) checks.push(PCC(6, "Minutes projection", "not_available", "No recent minutes are stored."));
+    else { const pm = +(m10 * 0.98).toFixed(1), lo = +(pm - 4).toFixed(1), hi = +(pm + 4).toFixed(1); checks.push(PCC(6, "Minutes projection", lo < 20 ? "flag" : "info", `Projected ${pm} minutes, band ${lo}–${hi}.${lo < 20 ? " The low end of the band is under 20 minutes." : ""}`, { proj_min: pm, band_low: lo, band_high: hi })); }
+    const mg = PC_MARGIN[r.game_id]?.[r.team] ?? null;
+    const blow = mg != null && mg <= -10 && r.side === "over" && sa != null && r.line >= sa;
+    checks.push(mg == null ? PCC(7, "Blowout risk", "not_available", "No projected margin is stored for this game.") : PCC(7, "Blowout risk", blow ? "flag" : "pass", `Team model margin for ${r.team}: ${mg > 0 ? "+" : ""}${mg}.${blow ? " A high-threshold over on a team projected to trail by 10 or more." : ""}`, { proj_margin: mg }));
+    checks.push(PCC(8, "Team momentum", "info", `${r.team} last 10: 6–4 in all games, 4–2 in games where its top three by minutes all played. Only the second record counts as momentum.`, { record_all: "6–4", record_full_strength: "4–2" }));
+  }
+  checks.push(pcFloor(prob, size, r.sel ?? {}));
+  if (r.book === "Kalshi") checks.push(PCC(11, "Order book and fees", "flag", "Best ask 62¢ with 40 contracts; spread 4¢. A thin book: size down or pass. Fee not computed.", { best_ask: "62¢", best_ask_size: 40, spread: "4¢", fee: "not computed" }));
+  else checks.push(PCC(11, "Order book and fees", "info", `No order book (sportsbook): ${r.book} publishes a price, not a depth of offers.`));
+  const thin = r.side === "over" && r.line != null && r.line < 1 && (r.stat === "stl" || r.stat === "fg3m");
+  checks.push(PCC(13, "Thin legs", thin ? "fail" : "pass", thin ? `Thin leg: 1+ ${r.stat === "stl" ? "steals" : "threes"}. Your process skips it; it is never a top pick (risk policy 1.5).` : "Not a 1+ steals or 1+ threes leg."));
+  checks.push(PCC(14, "News", "info", `X and beat-reporter feeds are not connected; latest injury report at ${fmtET(iso(200))}.`, { injury_report_at: fmtET(iso(200)) }));
+  if (r.stat) {
+    const p = PP_PLAYERS.find((x) => x.id === r.player_id);
+    const lu = ppLineup(r.game_id, r.team);
+    const ok = lu === "confirmed" && !p?.injury;
+    checks.push(PCC(15, "Timing", ok ? "pass" : "flag", `Lineup ${lu === "confirmed" ? "confirmed" : lu === "projected" ? "projected, not official" : "not known"}; injury status ${p?.injury ?? "none reported"}.${ok ? "" : " Wait for confirmation."}`, { lineup: lu, injury: p?.injury ?? null }));
+  } else checks.push(PCC(15, "Timing", "info", "Game line: check both teams' injury reports before tip-off."));
+  return checks;
+}
+
+function pcMoneylineLeg(r) {
+  const g = PP_GAME(r.game_id);
+  if (r.market !== "moneyline" || !g) return [PCC(2, "Moneylines only", "fail", "This leg is not a moneyline; a moneyline slip holds moneylines only.")];
+  const team = r.side === "home" ? g.home.abbr : g.away.abbr, opp = r.side === "home" ? g.away.abbr : g.home.abbr;
+  const w = (a) => Number(PC_LAST5[a].split("–")[0]);
+  const prob = r.sel?.prob ?? null;
+  const momentum = w(team) === w(opp) ? null : w(team) > w(opp) ? team : opp;
+  const close = prob != null && Math.abs(prob - 0.5) < 0.08;
+  const inj = [...(g.injuries.home ?? []), ...(g.injuries.away ?? [])].filter((i) => ["Out", "Doubtful", "Questionable"].includes(i.status));
+  return [
+    PCC(3, "Pregame streaks", "info", `Last 5: ${team} ${PC_LAST5[team]}, ${opp} ${PC_LAST5[opp]}.`, { [`${team} last 5`]: PC_LAST5[team], [`${opp} last 5`]: PC_LAST5[opp] }),
+    PCC(4, "Clear mismatch", Math.abs(w(team) - w(opp)) >= 3 ? "pass" : "flag", Math.abs(w(team) - w(opp)) >= 3 ? "A clear form gap between the two teams." : "No clear mismatch between a hot team and a cold team."),
+    PCC(5, "Both hot or a coin-flip game", close || (w(team) >= 4 && w(opp) >= 4) ? "flag" : "pass", close ? `The model has this game close (${pct0(prob)}); it could go either way.` : "Not a both-hot game and not a coin flip by the model."),
+    (() => {
+      const modelSide = prob == null ? null : prob >= 0.5 ? team : opp;
+      const split = momentum && modelSide && momentum !== modelSide;
+      return PCC(6, "Model against momentum", "info", split ? `Momentum favours ${momentum}; the model leans ${modelSide} (${team} ${pct0(prob)}). Owner override available: the model number is shown unchanged beside your choice.` : `Momentum and the model side agree, or one of them is level or missing; model estimate for ${team} ${prob == null ? "not available" : pct0(prob)}.`, { prob, model_side: modelSide, momentum_side: momentum });
+    })(),
+    PCC(7, "Venue records", "info", `${g.home.abbr} ${PC_VENUE[g.home.abbr]}; ${g.away.abbr} ${PC_VENUE[g.away.abbr]}.`),
+    PCC(8, "Key players in", inj.length ? "flag" : "pass", inj.length ? `On the injury report: ${inj.map((i) => `${i.player_name ?? i.name} (${i.status})`).join(", ")}.` : "No key player on the injury report."),
+    PCC(12, "Order book", "info", `No order book (sportsbook): ${r.book} publishes a price, not a depth of offers.`),
+  ];
+}
+
+function processCheck(body) {
+  const kind = body.kind === "moneyline" ? "moneyline" : body.kind === "props" ? "props" : null;
+  if (!kind) return { __status: 422, ...err("invalid_request", "FIXTURE: kind must be props or moneyline.") };
+  const refs = Array.isArray(body.legs) ? body.legs : [];
+  if (refs.length < 1 || refs.length > 12) return { __status: 422, ...err("invalid_request", "FIXTURE: a process check takes 1 to 12 legs.") };
+  const size = Number.isInteger(body.slip_size) && body.slip_size > 0 ? body.slip_size : refs.length;
+  const rs = [];
+  for (let i = 0; i < refs.length; i++) {
+    if ((refs[i].selection_id == null) === (refs[i].market_observation_id == null)) return { __status: 422, ...err("invalid_request", "FIXTURE: each leg needs exactly one of selection_id or market_observation_id") };
+    const r = pcResolve(refs[i], i + 1);
+    if (r.__status) return r;
+    rs.push(r);
+  }
+  const legs = rs.map((r, i) => ({ leg_id: i + 1, label: r.label, player_id: r.player_id ?? null, game_id: r.game_id, checks: kind === "moneyline" ? pcMoneylineLeg(r) : pcPropLeg(r, size) }));
+  const slip = [];
+  const byGame = new Map();
+  rs.forEach((r, i) => byGame.set(r.game_id, [...(byGame.get(r.game_id) ?? []), i + 1]));
+  const shared = [...byGame].filter(([, ls]) => ls.length > 1);
+  const others = (Array.isArray(body.other_slip_ids) ? body.other_slip_ids : []).map((id) => OWNER_SLIPS.find((s) => s.id === Number(id))).filter(Boolean);
+  if (kind === "props") {
+    slip.push(PCC(12, "Leg count", refs.length <= 8 ? "pass" : "fail", refs.length <= 8 ? `${refs.length} legs; no 9-leg or longer slips.` : `${refs.length} legs; your process stops at 8.`, { legs: refs.length }));
+    slip.push(PCC(12, "One leg per game", shared.length ? "flag" : "pass", shared.length ? shared.map(([gid, ls]) => `Legs ${ls.join(" and ")} share ${PP_GAME(gid)?.label ?? gid}; same-game legs move together unless clearly independent.`).join(" ") : "Every leg is from a different game.", { same_game: shared.length }));
+    const pids = rs.map((r) => r.player_id).filter((x) => x != null);
+    const dup = [...new Set(pids.filter((p, i) => pids.indexOf(p) !== i))];
+    slip.push(PCC(12, "One player per slip", dup.length ? "fail" : "pass", dup.length ? `${dup.map((p) => PP_PLAYERS.find((x) => x.id === p)?.name ?? p).join(", ")} appears on more than one leg.` : "No player appears twice."));
+    if (!others.length) slip.push(PCC(12, "Your other slips", "info", "No other unsettled slip of yours was sent to compare with."));
+    else {
+      const ov = [...new Set(others.flatMap((s) => s.legs.map((l) => l.player_id)).filter((p) => p != null && pids.includes(p)))];
+      slip.push(PCC(12, "Your other slips", ov.length ? "flag" : "pass", ov.length ? `${ov.map((p) => PP_PLAYERS.find((x) => x.id === p)?.name ?? p).join(", ")} is already on another of your unsettled slips (#${others.map((s) => s.id).join(", #")}).` : `No player overlaps with your ${others.length} unsettled ${others.length === 1 ? "slip" : "slips"}.`, { overlap: ov.length }));
+    }
+  } else {
+    const notMl = rs.map((r, i) => (r.market === "moneyline" ? null : i + 1)).filter(Boolean);
+    slip.push(PCC(2, "Moneylines only", notMl.length ? "fail" : "pass", notMl.length ? `Legs ${notMl.join(", ")} are not moneylines.` : "Every leg is a moneyline."));
+    slip.push(PCC(13, "Short slip", refs.length <= 8 && !shared.length ? "pass" : "flag", `${refs.length} ${refs.length === 1 ? "leg" : "legs"}${shared.length ? "; a game appears twice" : ""}. No 9-leg or longer slips, no game on two slips.`, { legs: refs.length }));
+    slip.push(PCC(14, "Live and halftime moneylines", "not_supported", "Not supported: GIZER gives no in-game probabilities and no live guidance."));
+  }
+  const all = [...legs.flatMap((l) => l.checks), ...slip];
+  const summary = Object.fromEntries(["pass", "flag", "fail", "not_available"].map((s) => [s, all.filter((c) => c.status === s).length]));
+  return { kind, legs, slip_checks: slip, summary, notes: ["FIXTURE: a process check reads stored research only and changes no probability. Flags and fails are notes; nothing is blocked."] };
+}
+
+// The owner's slips: append-only FIXTURE rows; results only on settled slips.
+let ownerSlipId = 8;
+const osLeg = (label, player_id, game_id, market, side, line, price_paid, book = "DraftKings") => ({ label, player_id, game_id, market, side, line, price_paid, book });
+const OWNER_SLIPS = [
+  { id: 8, created_at: iso(90), kind: "props", book: "DraftKings", stake: 15, bankroll: 1000, price: 410, notes: "FIXTURE seed: tonight, not settled.", legs: [osLeg("FIXTURE Player A Over 24.5 PTS", 9001, "FIX-G1", "player_pts", "over", 24.5, -115), osLeg("FIXTURE Player E Under 27.5 PTS", 9005, "FIX-G3", "player_pts", "under", 27.5, -108), osLeg("FIXTURE Player C Over 6.5 AST", 9003, "FIX-G2", "player_ast", "over", 6.5, -118)], result: null, takeaways: [] },
+  { id: 7, created_at: iso(60 * 24 * 2), kind: "props", book: "DraftKings", stake: 20, bankroll: 1000, price: 596, notes: null, legs: [osLeg("FIXTURE Player J Over 19.5 PTS", 9010, "FIX-Y1", "player_pts", "over", 19.5, -120), osLeg("FIXTURE Player B Over 7.5 REB", 9002, "FIX-Y2", "player_reb", "over", 7.5, -110), osLeg("FIXTURE Player A Over 7.5 AST", 9001, "FIX-Y3", "player_ast", "over", 7.5, -125)], result: { settled_at: iso(60 * 24 * 2 - 300), legs: [{ result: "win", actual: 24, minutes: 34 }, { result: "loss", actual: 6, minutes: 29 }, { result: "win", actual: 9, minutes: 36 }] }, takeaways: [] },
+  { id: 6, created_at: iso(60 * 24 * 4), kind: "props", book: "Kalshi", stake: 25, bankroll: 1000, price: 260, notes: "FIXTURE seed note.", legs: [osLeg("FIXTURE Player E Over 11.5 REB", 9005, "FIX-Y4", "player_reb", "over", 11.5, -150, "Kalshi"), osLeg("FIXTURE Player C Over 15.5 PTS", 9003, "FIX-Y5", "player_pts", "over", 15.5, -130, "Kalshi")], result: { settled_at: iso(60 * 24 * 4 - 280), legs: [{ result: "win", actual: 13, minutes: 35 }, { result: "win", actual: 19, minutes: 31 }] }, takeaways: [{ text: "FIXTURE takeaway: both legs had the minutes; keep checking the band low.", created_at: iso(60 * 24 * 4 - 200) }] },
+  { id: 5, created_at: iso(60 * 24 * 6), kind: "moneyline", book: "DraftKings", stake: 10, bankroll: 1000, price: 180, notes: null, legs: [osLeg("ORL moneyline", null, "FIX-Y6", "moneyline", "home", null, -150), osLeg("DEN moneyline", null, "FIX-Y7", "moneyline", "home", null, -170)], result: { settled_at: iso(60 * 24 * 6 - 260), legs: [{ result: "win", actual: 7, minutes: null }, { result: "loss", actual: -4, minutes: null }] }, takeaways: [] },
+];
+function ownerSummary() {
+  const settled = OWNER_SLIPS.filter((s) => s.result).sort((a, b) => a.id - b.id);
+  const batches = [];
+  for (let i = 0; i + 20 <= settled.length; i += 20) {
+    const xs = settled.slice(i, i + 20), legs = xs.flatMap((s) => s.result.legs), ok = legs.filter((l) => l.result === "win").length, all = xs.filter((s) => s.result.legs.every((l) => l.result === "win")).length;
+    batches.push({ batch: batches.length + 1, n_slips: 20, n_settled: 20, slips_all_correct: all, slip_rate: +(all / 20).toFixed(3), n_legs: legs.length, legs_correct: ok, leg_rate: legs.length ? +(ok / legs.length).toFixed(3) : null, first_slip_id: xs[0].id, last_slip_id: xs[19].id });
+  }
+  return { batch_size: 20, n_slips: OWNER_SLIPS.length, n_settled: settled.length, enough: batches.length > 0, message: batches.length ? null : `Not enough slips yet: ${settled.length} of 20 settled for the first batch.`, batches, notes: ["FIXTURE: your own record; never mixed into model performance."] };
+}
+function processRoute(method, path, q, body, role) {
+  if (path === "/__mock/process") { if (method === "POST" && body.extra !== undefined) PC.extra = Boolean(body.extra); return { extra: PC.extra }; }
+  if (method === "POST" && path === "/process/check") return processCheck(body);
+  if (!path.startsWith("/owner-slips")) return undefined;
+  if (role !== "owner") return OWNER_ONLY();
+  if (method === "GET" && path === "/owner-slips") return { items: OWNER_SLIPS, total: OWNER_SLIPS.length, note: "FIXTURE: your own record, not GIZER picks." };
+  if (method === "GET" && path === "/owner-slips/summary") return ownerSummary();
+  if (method === "POST" && path === "/owner-slips") {
+    const legs = Array.isArray(body.legs) ? body.legs : [];
+    if (!["props", "moneyline"].includes(body.kind) || !String(body.book ?? "").trim() || legs.length < 1 || legs.length > 12) return { __status: 422, ...err("invalid_request", "FIXTURE: kind, book and 1 to 12 legs are required.") };
+    const n = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    const s = { id: ++ownerSlipId, created_at: new Date().toISOString(), kind: body.kind, book: String(body.book).slice(0, 60), stake: n(body.stake), bankroll: n(body.bankroll), price: n(body.price), notes: body.notes ? String(body.notes).slice(0, 500) : null, legs: legs.map((l) => ({ label: String(l.label ?? "").slice(0, 160), player_id: n(l.player_id), game_id: l.game_id ?? null, market: l.market ?? null, side: l.side ?? null, line: n(l.line), price_paid: n(l.price_paid), book: l.book ?? null })), result: null, takeaways: [] };
+    OWNER_SLIPS.unshift(s);
+    return s;
+  }
+  const tm = method === "POST" ? path.match(/^\/owner-slips\/(\d+)\/takeaway$/) : null;
+  if (tm) {
+    const s = OWNER_SLIPS.find((x) => x.id === Number(tm[1]));
+    if (!s) return { __status: 404, ...err("not_found", "Slip not found.") };
+    const text = String(body.takeaway ?? "").trim();
+    if (!text || text.length > 1000) return { __status: 422, ...err("invalid_request", "FIXTURE: a takeaway of 1 to 1000 characters is required.") };
+    const row = { text, created_at: new Date().toISOString() };
+    s.takeaways.push(row);
+    return { slip_id: s.id, takeaway: text, created_at: row.created_at };
+  }
+  return undefined;
+}
+
 function route(method, path, q, body) {
   const date = q.get("date") || TODAY;
   if (path === "/__mock/large") { if (method === "POST") LARGE = Boolean(body.on); return { large: LARGE }; }
@@ -1923,10 +2159,10 @@ function route(method, path, q, body) {
     if (path === "/data-health/providers") return { items: PROVIDERS };
     if (path === "/performance/strategies") return STRATEGIES;
     if (path.startsWith("/games/")) return gameDetail(decodeURIComponent(path.slice(7))) ?? { __status: 404, ...err("not_found", "FIXTURE: game not found.") };
-    if (path === "/picks/by-stat") { const eds = EDITIONS[date] ?? []; return statBoards(SELECTIONS[date] ?? [], eds[eds.length - 1] ?? null, date, q); }
+    if (path === "/picks/by-stat") { const eds = EDITIONS[date] ?? []; return statBoards(date === TODAY ? todaySels() : (SELECTIONS[date] ?? []), eds[eds.length - 1] ?? null, date, q); }
     if (path === "/selections") {
       const eds = EDITIONS[date] ?? [];
-      return { edition: eds[eds.length - 1] ?? null, ...selectionsPage(SELECTIONS[date] ?? [], q) };
+      return { edition: eds[eds.length - 1] ?? null, ...selectionsPage(date === TODAY ? todaySels() : (SELECTIONS[date] ?? []), q) };
     }
     if (path === "/combos") {
       const category = q.get("category") || "double";
@@ -2082,6 +2318,10 @@ const server = http.createServer((req, res) => {
       if (jr !== undefined) { const st = jr.__status ?? 200; delete jr.__status; return send(res, st, jr); }
     }
 
+    if (path === "/process/check" || path.startsWith("/owner-slips") || path === "/__mock/process") {
+      const pc = processRoute(method, path, url.searchParams, body, role);
+      if (pc !== undefined) { const st = pc.__status ?? 200; delete pc.__status; return send(res, st, pc); }
+    }
     if (path.startsWith("/parlay/") || path === "/scanners" || path.startsWith("/scanners/")) {
       const pr = parlayRoute(method, path, url.searchParams, body, role);
       if (pr !== undefined) { const st = pr.__status ?? 200; delete pr.__status; return send(res, st, pr); }
