@@ -9,7 +9,7 @@ from gizer import credentials as CR
 from gizer import db as gdb
 from gizer.security import _ph
 
-KEY = "abcDEF1234567890ghijKLMN"
+KEY = "test" * 6  # placeholder, not a real key
 
 
 @pytest.fixture(scope="module")

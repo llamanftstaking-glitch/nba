@@ -5,7 +5,7 @@
   stored encrypted and never shown again (D-045). FanDuel prices then come from "Fetch FanDuel prices" in the Parlay
   Builder (on demand, about 11 of 500 free credits per game).
 * Everything that checked `GIZER_ODDS_API_KEY` now uses `credentials.odds_api_key()` (environment first, then the stored key).
-* New dependency `cryptography==45.0.7`. TESTED: backend 238 passed (6 new credential tests), browser smoke 3937 passed, 0 failed.
+* New dependency `cryptography==50.0.2`. TESTED: backend 238 passed (6 new credential tests), browser smoke 3937 passed, 0 failed.
 
 ## 0.10.0 — 2026-12-07 (owner process check in the Parlay Builder, My slips, risk policy 1.5; owner approved)
 * Owner decision D-044 ("Do both"). Risk policy `gizer-risk-1.5`: an over on 1+ steals or 1+ threes (line below 1) is a

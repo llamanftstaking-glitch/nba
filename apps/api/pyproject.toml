@@ -18,7 +18,7 @@ dependencies = [
   "scipy==1.18.1",
   "scikit-learn==1.9.1",
   "argon2-cffi==25.1.0",
-  "cryptography==45.0.7",
+  "cryptography==50.0.2",
   "tzdata==2026.6",
 ]
 [project.optional-dependencies]
