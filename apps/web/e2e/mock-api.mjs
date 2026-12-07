@@ -2349,7 +2349,7 @@ const server = http.createServer((req, res) => {
       res.writeHead(200, { "Content-Type": img.type, "Cache-Control": "private, max-age=3600", "Content-Length": img.bytes.length });
       return res.end(img.bytes);
     }
-    if (path.startsWith("/jarvis/") || path.startsWith("/admin/ai-budget") || path === "/__mock/jarvis") {
+    if (path.startsWith("/jarvis/") || path.startsWith("/admin/ai-budget") || path === "/__mock/jarvis" || path.startsWith("/settings/providers/")) {
       const jr = jarvisRoute(method, path, url.searchParams, body, role);
       if (jr !== undefined) { const st = jr.__status ?? 200; delete jr.__status; return send(res, st, jr); }
     }
