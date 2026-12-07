@@ -435,8 +435,49 @@ def _prop_source_message(quoted: int) -> str:
             "Averages, projections and lineups are still shown.")
 
 
+INJURY_AGENT = "agent-04-injury-intelligence-analyst"
+
+
+def injury_refresh_status(s) -> dict:
+    """Age of the newest injury snapshot and the most recent refresh attempt (with its error, if it failed), so a
+    failing refresh is visible instead of silently leaving every record stale."""
+    at = s.scalar(select(func.max(InjurySnapshot.ingested_at)))
+    age_h = None if at is None else round((utcnow() - at).total_seconds() / 3600, 1)
+    last = s.scalar(select(AgentExecution).where(AgentExecution.agent == INJURY_AGENT).order_by(AgentExecution.id.desc()).limit(1))
+    last_ok = s.scalar(select(func.max(AgentExecution.started_at)).where(AgentExecution.agent == INJURY_AGENT,
+                                                                         AgentExecution.status == "ok"))
+    fails = 0
+    if last is not None and last.status == "failed":
+        q = select(AgentExecution.status).where(AgentExecution.agent == INJURY_AGENT).order_by(AgentExecution.id.desc()).limit(200)
+        for st in s.scalars(q):
+            if st != "failed":
+                break
+            fails += 1
+    return {"latest_snapshot_at": at, "age_hours": age_h, "max_age_hours": RISK_POLICY["max_injury_age_hours"],
+            "fresh": age_h is not None and age_h <= RISK_POLICY["max_injury_age_hours"],
+            "last_attempt_at": last.started_at if last else None, "last_attempt_status": last.status if last else None,
+            "last_error": (last.error or "")[:300] if last is not None and last.status == "failed" else None,
+            "consecutive_failures": fails, "last_success_at": last_ok}
+
+
+def injury_warning(ir: dict) -> str | None:
+    if ir["fresh"]:
+        return None
+    age = "no snapshot exists" if ir["age_hours"] is None else f"the latest is {ir['age_hours']:.0f} hours old"
+    msg = (f"Injury report is stale ({age}; limit {ir['max_age_hours']} hours). Availability cannot be confirmed, "
+           "so research records are held back.")
+    if ir["last_error"]:
+        msg += f" The last {ir['consecutive_failures']} refresh attempt(s) failed: {ir['last_error']}"
+    elif ir["last_attempt_at"] is None:
+        msg += " No refresh attempt is recorded."
+    return msg
+
+
 def _warnings(s, v: View) -> list[str]:
     w = []
+    msg = injury_warning(injury_refresh_status(s))
+    if msg:
+        w.append(msg)
     for p in ingestion.provider_status(s):
         if p["provider"] == "oddsapi" and cfg.kalshi_enabled:
             continue  # optional second source; Kalshi already supplies player markets
@@ -1123,6 +1164,7 @@ def data_health():
             fr.append({"name": name, "at": at, "age_minutes": None if age is None else round(age), "max_age_minutes": max_min,
                        "ok": age is not None and age <= max_min})
         add("Injury report snapshot", s.scalar(select(func.max(InjurySnapshot.ingested_at))), RISK_POLICY["max_injury_age_hours"] * 60)
+        fr[-1]["refresh"] = injury_refresh_status(s)
         add("Market quotes verified", s.scalar(text("select max(called_at) from provider_calls where ok and provider in ('kalshi','espn','oddsapi')")),
             RISK_POLICY["max_quote_age_hours"] * 60)
         add("Box scores ingested", s.scalar(select(func.max(Game.box_ingested_at))), 36 * 60)

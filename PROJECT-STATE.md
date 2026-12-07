@@ -1,6 +1,6 @@
 # Project state
 
-_Last updated: 2026-12-05, 0.10.0 in progress (owner process checks backend on `feature/process-check-api`)._
+_Last updated: 2026-12-07, 0.10.2 (injury freshness visibility and resilience; Player Props probability tied to its line)._
 
 ## Status
 | Area | Status |
@@ -77,3 +77,10 @@ Process check in the Parlay Builder slip (props and moneyline steps, slip rules)
 
 ## 2026-12-07: 0.10.1 Odds API key in Settings
 Owner-only Settings box to enter The Odds API key from the phone (encrypted, never shown). TESTED locally; FanDuel fetch NOT VERIFIED until the owner saves the key on production.
+
+## 2026-12-07: 0.10.2 injury report and Player Props fix
+Production injury report stale since 2026-12-02 17:40 ET (found by JARVIS): every 2026-12-07 record `stale`, none
+qualified. Root cause on Server M NOT VERIFIED (code ingests ESPN's report in a development copy); failures are now shown
+with their error in warnings, data health and JARVIS, and one bad entry or over-long text can no longer drop a whole
+report. Player Props showed another threshold's probability beside the quoted line; fixed. TESTED: backend 244 passed.
+Next: read the agent-04 error on production (Agents page or JARVIS data health) and fix the cause if it is not one of these.

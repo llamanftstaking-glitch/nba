@@ -398,17 +398,28 @@ class EspnProvider(BaseProvider):
         return found
 
     def injuries(self) -> list[InjuryRec]:
+        """ESPN's league injury report. One malformed entry is skipped and counted (`self.last_skipped`), never allowed
+        to discard the whole report; the report fails only when its shape is wrong or no entry can be read."""
         if not self.settings.espn_enabled:
             raise ProviderDisabled("espn disabled")
         data = self.get_json("/injuries")
-        out = []
+        out: list[InjuryRec] = []
+        skipped: list[str] = []
         try:
-            for team in data["injuries"]:
-                for i in team.get("injuries", []):
+            teams = data["injuries"]
+            if not isinstance(teams, list):
+                raise TypeError("'injuries' is not a list")
+        except (KeyError, TypeError) as e:
+            raise ProviderError(f"espn injuries: schema validation failed ({type(e).__name__}: {e})") from e
+        seen = 0
+        for team in teams:
+            for i in (team.get("injuries") or []) if isinstance(team, dict) else []:
+                seen += 1
+                try:
                     ath = i.get("athlete") or {}
                     tabbr = (ath.get("team") or {}).get("abbreviation")
                     det = i.get("details") or {}
-                    detail = " ".join(x for x in (det.get("side"), det.get("type"), det.get("detail")) if x) or None
+                    detail = " ".join(x for x in (det.get("side"), det.get("type"), det.get("detail")) if isinstance(x, str) and x) or None
                     pub = i.get("date")
                     out.append(InjuryRec(
                         provider=self.name, source_id=str(i.get("id")) if i.get("id") else None,
@@ -416,8 +427,11 @@ class EspnProvider(BaseProvider):
                         status=i.get("status") or "Unknown", detail=detail, comment=i.get("shortComment"),
                         position=(ath.get("position") or {}).get("abbreviation"),
                         source_published_at=datetime.fromisoformat(pub.replace("Z", "+00:00")) if pub else None))
-        except (KeyError, TypeError, ValueError, ValidationError) as e:
-            raise ProviderError(f"espn injuries: schema validation failed ({type(e).__name__}: {e})") from e
+                except (KeyError, TypeError, ValueError, AttributeError, ValidationError) as e:
+                    skipped.append(f"{type(e).__name__}: {str(e)[:80]}")
+        self.last_skipped = skipped
+        if seen and not out:
+            raise ProviderError(f"espn injuries: none of {seen} entries could be read ({skipped[0] if skipped else 'unknown'})")
         return out
 
 

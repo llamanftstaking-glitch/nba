@@ -176,9 +176,16 @@ def match_player(s, name: str | None, team_ids: list[int | None]) -> int | None:
     return rows[0].id if len(rows) == 1 else None
 
 
+def _clip(v: str | None, n: int) -> str | None:
+    return v if v is None or len(v) <= n else v[: n - 1] + "\u2026"
+
+
 def ingest_injuries(provider: EspnProvider | None = None) -> dict:
+    """Snapshot the published injury report. Text longer than a column is shortened (marked with an ellipsis) rather
+    than letting one long entry abort the whole batch; the full comment is kept (unbounded column)."""
     p = provider or EspnProvider()
     recs = p.injuries()
+    skipped = list(getattr(p, "last_skipped", []) or [])
     batch = uuid.uuid4().hex
     unmatched = 0
     with session_scope() as s:
@@ -189,13 +196,14 @@ def ingest_injuries(provider: EspnProvider | None = None) -> dict:
             elif r.position:
                 pl = s.get(Player, pid)
                 if pl and not pl.position:
-                    pl.position = r.position
-            s.add(InjurySnapshot(batch_id=batch, player_id=pid, player_name=r.player_name, team_id=r.team_id,
-                                 status=r.status, detail=r.detail, comment=r.comment,
-                                 source_published_at=r.source_published_at, provider=r.provider,
-                                 source_id=r.source_id, quality="ok" if pid else "unmatched"))
+                    pl.position = _clip(r.position, 8)
+            s.add(InjurySnapshot(batch_id=batch, player_id=pid, player_name=_clip(r.player_name, 96), team_id=r.team_id,
+                                 status=_clip(r.status, 32), detail=_clip(r.detail, 160), comment=r.comment,
+                                 source_published_at=r.source_published_at, provider=_clip(r.provider, 24),
+                                 source_id=_clip(r.source_id, 40), quality="ok" if pid else "unmatched"))
     changes = detect_availability_changes(batch)
-    return {"batch_id": batch, "rows": len(recs), "unmatched_players": unmatched, "changes": len(changes),
+    return {"batch_id": batch, "rows": len(recs), "unmatched_players": unmatched, "skipped_entries": len(skipped),
+            "skipped_examples": skipped[:3], "changes": len(changes),
             "material_changes": sum(1 for c in changes if c["material"])}
 
 

@@ -21,7 +21,7 @@ UI: **Agent Operations** (per-agent last success), **Data health** (provider sta
 | Symptom | Meaning | Action |
 |---|---|---|
 | Warning "No live worker heartbeat" | worker containers down | `docker compose up -d worker research-worker` |
-| Everything "rejected: no fresh injury report" | ESPN injuries failing or blocked | check `provider_calls`; research correctly abstains until it recovers |
+| Everything "rejected: no fresh injury report" / "stale" | ESPN injuries failing or blocked | the warning on the Command Center and `/data-health` (`freshness[].refresh.last_error`) shows the last refresh error (also Agents → agent-04); check `provider_calls` for `/injuries`; ask JARVIS to refresh injuries after fixing; research correctly abstains until it recovers |
 | No picks, "no verified market quotes" | odds not published yet / provider down | normal early in the day; otherwise check the market agent |
 | Player props "unavailable" | no `GIZER_ODDS_API_KEY` | owner decision to obtain a key (cost approval) |
 | Tickets stay "unresolved" | box scores not available yet | retried at 04:00 and 06:00; `gizer settle --date YYYY-MM-DD` |

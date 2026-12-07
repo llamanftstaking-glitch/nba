@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.10.2 — 2026-12-07 (injury report stale for five days; Player Props showed another line's probability)
+* Found by JARVIS on production: the newest injury snapshot was from 2026-12-02 17:40 ET, so every record of the
+  2026-12-07 editions was `stale` (RULE 17) and nothing qualified. ESPN's report is reachable and the same code ingests it
+  in a development copy, so the production cause is NOT VERIFIED; the error of each failed attempt is in the Agents page
+  (agent-04) and is now also shown where it is noticed:
+  * `/data-health` → the injury freshness entry carries `refresh` (latest snapshot, age, last attempt, its error,
+    consecutive failures, last success); the warnings list (Command Center, data health, JARVIS `get_data_provider_health`)
+    says "Injury report is stale … the last N refresh attempt(s) failed: <error>".
+  * One malformed entry in ESPN's report is skipped and counted (`skipped_entries`) instead of discarding the whole
+    report; the report still fails when its shape changed or no entry is readable. Text longer than a column (status,
+    detail, name, source id) is shortened with an ellipsis instead of aborting the batch; the comment is kept in full.
+* Player Props rows (and JARVIS `get_player_markets`) showed the quoted main line beside the probability of the
+  best-ranked record of any threshold for that stat: e.g. Scottie Barnes points 25.5 beside the 84% that belongs to the
+  14.5 alternate. A row now shows only the model estimate for its own line (same book preferred), and none when no record
+  exists for that line. The record also carries its `line` and `book`. Model numbers themselves were correct.
+* Tests: `tests/test_injury_freshness.py` (6). TESTED: backend 244 passed.
+
 ## 0.10.1 — 2026-12-07 (Settings: connect The Odds API from the phone)
 * Settings → Data providers → The Odds API: the owner pastes the free key once; it is verified with a no-cost request,
   stored encrypted and never shown again (D-045). FanDuel prices then come from "Fetch FanDuel prices" in the Parlay

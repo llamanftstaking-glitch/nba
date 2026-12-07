@@ -128,6 +128,16 @@ def prop_rows(s, v: View, game_id: str | None = None, player_id: int | None = No
     return [dict(r) for r in hit]
 
 
+def row_selection(sels: list, quote: dict | None):
+    """The research record shown beside a player-prop row. When the row shows a quoted line, the model estimate must be
+    for that exact line (the same book preferred): an alternate threshold far below the quote carries a much higher
+    probability and would overstate the row. Without a quote, the best-ranked record is shown with its own line."""
+    if quote and quote.get("line") is not None:
+        same = [x for x in sels if x.line is not None and abs(x.line - quote["line"]) < 1e-9]
+        return min(same, key=lambda x: (x.book != quote.get("book"), x.rank_in_game or 99, x.side != "over")) if same else None
+    return min(sels, key=lambda x: (x.rank_in_game or 99, -(x.prob or 0))) if sels else None
+
+
 def _prop_rows(s, v: View, game_id: str | None = None, player_id: int | None = None) -> list[dict]:
     games = [g for g in v.games if (game_id is None or g.id == game_id)]
     if not games:
@@ -207,8 +217,7 @@ def _prop_rows(s, v: View, game_id: str | None = None, player_id: int | None = N
                 if q and q["line"] is not None and len(d):
                     last = d.tail(10)[stat]
                     ho, hn = int((last > q["line"]).sum()), int(len(last))
-                sels = sel_by.get((g.id, pid, market), [])
-                best = min(sels, key=lambda x: (x.rank_in_game or 99, -(x.prob or 0))) if sels else None
+                best = row_selection(sel_by.get((g.id, pid, market), []), q)
                 rows.append({
                     "player_id": pid, "player_name": pl.name, "headshot_url": pl.headshot_url,
                     "team_abbr": v.teams[tid].abbr if tid in v.teams else None, "opp_abbr": v.teams[opp].abbr if opp in v.teams else None,
@@ -221,7 +230,7 @@ def _prop_rows(s, v: View, game_id: str | None = None, player_id: int | None = N
                     "projection": round(p.mean, 1) if p else None, "p10": p.p10 if p else None, "p90": p.p90 if p else None,
                     "availability": av, "lineup_role": role, "lineup_status": snap.status if snap else "unknown",
                     "model_ready": ready[stat], "model_status": status[stat],
-                    "selection": None if best is None else {"id": best.id, "side": best.side,
+                    "selection": None if best is None else {"id": best.id, "side": best.side, "line": best.line, "book": best.book,
                                                             "classification": "invalidated" if best.id in v.inv_sel else best.classification,
                                                             "prob": best.prob, "prob_low": best.prob_low, "prob_high": best.prob_high},
                     "updated_at": (q["at"] if q else None) or (p.created_at if p else None)})
