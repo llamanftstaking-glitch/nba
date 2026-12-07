@@ -439,9 +439,12 @@ async function liveFlow(page, label, errors, shot) {
     await ok.waitFor({ timeout: 8000 }).catch(() => {});
     check(`[${label}] settings: Odds API key panel shows Not connected`, /Not connected/.test(await page.locator('[data-testid="odds-key-state"]').innerText().catch(() => "")));
     check(`[${label}] settings: the key field is a password field`, (await page.locator('[data-testid="odds-key-input"]').getAttribute("type")) === "password");
+    const errBefore = errors.length;
     await page.fill('[data-testid="odds-key-input"]', "wrongKey0000000000000000");
     await page.click('[data-testid="odds-key-save"]');
     await page.locator('[data-testid="odds-key-msg"]').waitFor({ timeout: 8000 }).catch(() => {});
+    // the rejected key answers 422 on purpose; that console line is expected, nothing else is
+    for (let i = errors.length - 1; i >= errBefore; i--) if (/status of 422/.test(errors[i])) errors.splice(i, 1);
     check(`[${label}] settings: a rejected key shows the reason and is cleared from the field`, /rejected/i.test(await page.locator('[data-testid="odds-key-msg"]').innerText().catch(() => "")) && (await page.inputValue('[data-testid="odds-key-input"]')) === "");
     await page.fill('[data-testid="odds-key-input"]', "fixtureOddsKey0000000000");
     await page.click('[data-testid="odds-key-save"]');
