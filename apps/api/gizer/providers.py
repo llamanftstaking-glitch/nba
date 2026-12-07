@@ -475,9 +475,11 @@ class OddsApiProvider(BaseProvider):
     base_url = "https://api.the-odds-api.com/v4"
 
     def auth_params(self) -> dict:
-        if not self.settings.odds_api_key:
-            raise ProviderDisabled("GIZER_ODDS_API_KEY is not configured")
-        return {"apiKey": self.settings.odds_api_key}
+        from .credentials import odds_api_key
+        key = odds_api_key()
+        if not key:
+            raise ProviderDisabled("The Odds API key is not configured")
+        return {"apiKey": key}
 
     def month_usage(self) -> int:
         start = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)

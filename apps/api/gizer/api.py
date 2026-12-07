@@ -115,6 +115,11 @@ def clear_caches() -> None:
         c.clear()
 
 
+
+def _odds_configured() -> bool:
+    from .credentials import odds_api_configured
+    return odds_api_configured()
+
 class View:
     """Per-request lookup caches for a date."""
 
@@ -424,7 +429,7 @@ def _prop_source_message(quoted: int) -> str:
     if cfg.kalshi_enabled:
         return ("Kalshi is the player-market source, but no player contracts have been observed for this slate yet. "
                 "They usually appear on game day; thresholds can also be entered manually.")
-    if cfg.odds_api_key:
+    if _odds_configured():
         return "Prop odds provider configured."
     return ("No player-market source is enabled; lines and prices are unavailable unless entered manually. "
             "Averages, projections and lineups are still shown.")
@@ -489,7 +494,7 @@ def command_center(date: str | None = None):
                          for f in s.scalars(select(ResearchFinding).order_by(ResearchFinding.id.desc()).limit(5))],
             "lineups_summary": {k: sum(1 for c in cards for x in c["lineup"].values() if x["status"] == k)
                                 for k in ("confirmed", "projected", "unknown")},
-            "props_summary": {"provider_configured": bool(cfg.odds_api_key) or cfg.kalshi_enabled,
+            "props_summary": {"provider_configured": _odds_configured() or cfg.kalshi_enabled,
                               "quoted_markets": sum(c["props"]["quoted_markets"] for c in cards),
                               "manual_entries": int(s.scalar(select(func.count()).select_from(OddsSnapshot).join(
                                   Game, Game.id == OddsSnapshot.game_id).where(Game.game_date == d, OddsSnapshot.provider == "manual")) or 0),
@@ -1148,8 +1153,40 @@ def pause(body: PauseBody, request: Request, p: Principal = Depends(require_owne
 @api.get("/settings")
 def settings_view():
     return {"timezone": str(ET), "paper_unit": cfg.paper_unit, "risk_policy": RISK_POLICY,
-            "providers_configured": {"pbpstats": cfg.pbpstats_enabled, "espn": cfg.espn_enabled, "oddsapi": bool(cfg.odds_api_key)},
+            "providers_configured": {"pbpstats": cfg.pbpstats_enabled, "espn": cfg.espn_enabled, "oddsapi": _odds_configured()},
             "llm_enabled": bool(cfg.llm_provider), "env": cfg.env}
+
+
+class OddsKeyBody(BaseModel):
+    api_key: str = Field(min_length=1, max_length=200)
+
+
+@api.get("/settings/providers/odds-api")
+def odds_api_key_status(_: Principal = Depends(require_owner)):
+    """Whether an Odds API key is configured and where it came from. The key itself is never returned."""
+    from . import credentials
+    return credentials.status()
+
+
+@api.post("/settings/providers/odds-api")
+def odds_api_key_save(body: OddsKeyBody, request: Request, p: Principal = Depends(require_owner)):
+    """Owner enters the free-tier key once (D-045). It is checked with a no-cost request, then stored encrypted."""
+    from . import credentials
+    try:
+        out = credentials.save_odds_api_key(body.api_key, p.email)
+    except credentials.CredentialError as e:
+        audit(p.email, "odds_api_key_rejected", {}, client_ip(request))
+        raise ApiError(422, "invalid_key", str(e))
+    audit(p.email, "odds_api_key_saved", {"source": out["source"]}, client_ip(request))
+    return out
+
+
+@api.post("/settings/providers/odds-api/delete")
+def odds_api_key_delete(request: Request, p: Principal = Depends(require_owner)):
+    from . import credentials
+    out = credentials.delete_odds_api_key()
+    audit(p.email, "odds_api_key_removed", {}, client_ip(request))
+    return out
 
 
 from . import api_v3  # noqa: E402,F401  (registers the V3 routes on `api` before it is mounted)

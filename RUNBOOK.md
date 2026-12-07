@@ -142,3 +142,8 @@ updater logs `fetch failed`).
 The git remote of `/opt/gizer-nba` stays `https://github.com/llamanftstaking-glitch/nba.git`; the token is added at
 fetch time only. A manual `git pull` on the server then needs the same token (or use the updater). Rotate a token by
 repeating step 3 or 4. Never paste a token in chat, a screenshot, the repository or `.env`.
+
+## The Odds API key (D-045)
+The owner enters it in Settings → Data providers (stored encrypted in `settings`, key `cred.odds_api`). A value in the
+server `.env` (`GIZER_ODDS_API_KEY`) takes precedence. If the database password in `GIZER_DATABASE_URL` changes, the
+stored key can no longer be decrypted: Settings shows "Not connected"; paste the key again. Remove it from Settings.

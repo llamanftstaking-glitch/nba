@@ -297,7 +297,7 @@ def provider_status(s) -> list[dict]:
     for name, configured, quota, cost in (
             ("kalshi", cfg.kalshi_enabled, None, 0.0), ("pbpstats", cfg.pbpstats_enabled, None, 0.0), ("espn", cfg.espn_enabled, None, 0.0),
             ("espn_dk", cfg.espn_enabled and cfg.espn_dk_enabled, None, 0.0),
-            ("oddsapi", bool(cfg.odds_api_key), cfg.odds_api_monthly_quota, cfg.odds_api_monthly_cost_usd)):
+            ("oddsapi", _odds_cfg(), cfg.odds_api_monthly_quota, cfg.odds_api_monthly_cost_usd)):
         last_ok = s.scalar(select(func.max(ProviderCall.called_at)).where(ProviderCall.provider == name,
                                                                           ProviderCall.ok.is_(True)))
         last_err = s.scalar(select(func.max(ProviderCall.called_at)).where(ProviderCall.provider == name,
@@ -467,7 +467,8 @@ def fetch_oddsapi_game(game_id: str, provider: OddsApiProvider | None = None) ->
     from . import markets as MK
     from .providers import PROP_MARKETS, QuotaExceeded, name_to_team
     cfg = get_settings()
-    if not cfg.odds_api_key:
+    from .credentials import odds_api_configured
+    if not odds_api_configured():
         return {"available": False, "reason": "The Odds API is not configured (no key)."}
     p = provider or OddsApiProvider()
     cost = len(PROP_MARKETS)
@@ -514,3 +515,8 @@ def fetch_oddsapi_game(game_id: str, provider: OddsApiProvider | None = None) ->
                          "source_ref": str(ev["id"])[:120]})
         rec = MK.record(s, "oddsapi", rows, now)
     return {"available": True, "odds_rows_appended": n, "observations": rec["counts"], "credits_estimated": cost}
+
+
+def _odds_cfg() -> bool:
+    from .credentials import odds_api_configured
+    return odds_api_configured()

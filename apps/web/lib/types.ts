@@ -1287,3 +1287,17 @@ export type OwnerSlipLegBody = { label: string; player_id: number | null; game_i
 export type OwnerSlipBody = { kind: ProcessKind; book: string; stake: number | null; bankroll: number | null; price: number | null; legs: OwnerSlipLegBody[]; notes: string | null };
 export type OwnerSlipBatch = { batch: number; complete: boolean; slips: number; from: string; to: string; wins: number; losses: number; pushes: number; voids: number; slip_hit_rate: number | null; legs: number; leg_wins: number; leg_losses: number; leg_pushes: number; leg_voids: number; leg_hit_rate: number | null };
 export type OwnerSlipSummary = { batch_size: number; logged: number; settled: number; open: number; enough: boolean; message: string | null; batches: OwnerSlipBatch[]; current: OwnerSlipBatch | null; notes?: string[] };
+
+export type OddsKeyStatus = {
+  provider: "oddsapi";
+  configured: boolean;
+  source: "environment" | "settings" | null;
+  stored_in_settings: boolean;
+  stored_readable: boolean | null;
+  set_at: string | null;
+  set_by: string | null;
+  verified_at: string | null;
+  monthly_quota: number;
+  note: string;
+  message?: string;
+};

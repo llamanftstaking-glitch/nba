@@ -40,6 +40,7 @@ import type {
   SelectionsResponse,
   StatBoardsResponse,
   SettingsResponse,
+  OddsKeyStatus,
   TeamDetail,
   TeamListItem,
   Ticket,
@@ -250,6 +251,9 @@ export const api = {
   operations: () => get<Operations>("/operations"),
   setPaused: (paused: boolean) => post<{ paused: boolean }>("/operations/pause", { paused }),
   settings: () => get<SettingsResponse>("/settings"),
+  oddsKeyStatus: () => get<OddsKeyStatus>("/settings/providers/odds-api"),
+  oddsKeySave: (api_key: string) => post<OddsKeyStatus>("/settings/providers/odds-api", { api_key }),
+  oddsKeyDelete: () => post<OddsKeyStatus>("/settings/providers/odds-api/delete"),
 
   // V3 — player intelligence, props, lineups
   playerAverages: (id: string | number) => get<AveragesResponse>(`/players/${id}/averages`),

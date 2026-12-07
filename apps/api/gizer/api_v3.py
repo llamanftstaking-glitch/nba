@@ -234,7 +234,7 @@ def _quote_status(rows) -> dict:
     m = sum(1 for r in rows if r["origin"] in ("owner_entered", "hypothetical"))
     from .api import _prop_source_message
     msg = _prop_source_message(n)
-    return {"provider_configured": bool(cfg.odds_api_key) or cfg.kalshi_enabled, "message": msg, "provider_quoted": n, "manual": m}
+    return {"provider_configured": _odds_ok() or cfg.kalshi_enabled, "message": msg, "provider_quoted": n, "manual": m}
 
 
 @api.get("/player-props")
@@ -531,3 +531,8 @@ def strategies():
 
 
 del InjurySnapshot, RISK_POLICY, STAT_LABEL
+
+
+def _odds_ok() -> bool:
+    from .credentials import odds_api_configured
+    return odds_api_configured()

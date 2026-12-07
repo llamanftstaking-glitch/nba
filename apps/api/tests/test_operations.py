@@ -73,7 +73,7 @@ def test_oddsapi_contract_and_disabled_without_key():
     with pytest.raises(P.ProviderDisabled):
         P.OddsApiProvider(sleep=lambda s: None).events()
     from gizer import ingestion
-    assert ingestion.ingest_player_props(date(2026, 11, 24)) == {"available": False, "reason": "GIZER_ODDS_API_KEY is not configured"}
+    assert ingestion.ingest_player_props(date(2026, 11, 24)) == {"available": False, "reason": "The Odds API key is not configured"}
 
 
 def test_provider_outage_retries_then_raises_and_is_logged():

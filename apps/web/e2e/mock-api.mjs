@@ -889,10 +889,22 @@ function aiBudget() {
     prices: { [J_MODELS.standard]: { in: 3, out: 15, cache_read: 0.3, cache_write: 3.75 }, [J_MODELS.light]: { in: 1, out: 5, cache_read: 0.1, cache_write: 1.25 }, [J_MODELS.deep]: { in: 15, out: 75, cache_read: 1.5, cache_write: 18.75 } },
     notes: ["FIXTURE note: prices are per million tokens as configured on the server.", "FIXTURE note: requests stop at the suspend line unless the safety buffer is released."], assistant: st };
 }
+const ODDS = { set: null };
 const OWNER_ONLY = () => ({ __status: 403, ...err("forbidden", "FIXTURE: this area is available to the owner account only.") });
 function jarvisRoute(method, path, q, body, role) {
   const owner = role === "owner";
   if (path === "/__mock/jarvis") { if (method === "POST" && body.state) J.state = body.state; return { state: J.state }; }
+  // Owner-entered Odds API key (D-045). FIXTURE: accepts only the documented test key; the key is never echoed.
+  if (path === "/settings/providers/odds-api" || path === "/settings/providers/odds-api/delete") {
+    if (!owner) return OWNER_ONLY();
+    const view = (message) => ({ provider: "oddsapi", configured: Boolean(ODDS.set), source: ODDS.set ? "settings" : null, stored_in_settings: Boolean(ODDS.set), stored_readable: ODDS.set ? true : null, set_at: ODDS.set, set_by: ODDS.set ? "owner@fixture.test" : null, verified_at: ODDS.set, monthly_quota: 500, note: "FIXTURE note: the key is stored encrypted and never shown again.", ...(message ? { message } : {}) });
+    if (method === "GET") return view();
+    if (path.endsWith("/delete")) { ODDS.set = null; return view("FIXTURE: the stored key was removed."); }
+    const k = String(body.api_key ?? "").trim();
+    if (!/^[A-Za-z0-9_-]{16,80}$/.test(k)) return { __status: 422, ...err("invalid_key", "That does not look like an Odds API key (letters and digits, 16 to 80 characters).") };
+    if (k !== "fixtureOddsKey0000000000") return { __status: 422, ...err("invalid_key", "The Odds API rejected this key. Check it was copied completely. Nothing was saved.") };
+    ODDS.set = new Date().toISOString(); return view("The Odds API accepted the key. Saved.");
+  }
   if (method === "GET") {
     if (path === "/jarvis/state") return jarvisState();
     if (path === "/jarvis/suggestions") { const ctx = resolveContext(Object.fromEntries(q)); return { context: ctx, items: [...(ctx.game ? [{ label: `FIXTURE: What matters in ${ctx.game.label}?`, text: `What matters most in ${ctx.game.label}?` }] : []), ...(ctx.player ? [{ label: `FIXTURE: ${ctx.player.name} minutes outlook`, text: `What is the minutes outlook for ${ctx.player.name}?` }] : []), ...SUGGESTIONS] }; }

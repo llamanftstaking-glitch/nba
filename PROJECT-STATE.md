@@ -74,3 +74,6 @@ Parlay Builder `/parlay-builder`, market observations (Kalshi mirror, DraftKings
 
 ## 2026-12-07: 0.10.0 owner process check (owner approved, released)
 Process check in the Parlay Builder slip (props and moneyline steps, slip rules), owner real-slip log and My slips, risk policy 1.5 (thin legs out of top picks, slip-ready tiers). TESTED: backend 232 passed; browser smoke 3932 passed, 0 failed; checked on the real 2026-12-05 slate in a development copy. NOT VERIFIED on Server M.
+
+## 2026-12-07: 0.10.1 Odds API key in Settings
+Owner-only Settings box to enter The Odds API key from the phone (encrypted, never shown). TESTED locally; FanDuel fetch NOT VERIFIED until the owner saves the key on production.

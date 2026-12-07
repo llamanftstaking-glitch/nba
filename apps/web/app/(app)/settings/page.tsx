@@ -8,12 +8,13 @@ import { QueryView } from "@/components/ui/states";
 import { api } from "@/lib/api";
 import { DLink } from "@/lib/date";
 import { EXTRA_PAGES } from "@/lib/nav";
+import { OddsKeyPanel } from "@/components/odds-key";
 
 export default function SettingsPage() {
   const q = useQuery({ queryKey: ["settings"], queryFn: api.settings });
   return (
     <div className="space-y-9">
-      <PageHeader title="Settings" sub="Read-only view of the server configuration. Values are changed on the server, not from this terminal." />
+      <PageHeader title="Settings" sub="Server configuration. Most values are changed on the server; the owner can connect the free Odds API key here." />
       <QueryView query={q} rows={5}>
         {(d) => (
           <div className="grid gap-x-12 gap-y-9 lg:grid-cols-2">
@@ -56,6 +57,9 @@ export default function SettingsPage() {
           </div>
         )}
       </QueryView>
+      <Panel title="Data providers">
+        <OddsKeyPanel />
+      </Panel>
       <Panel title="Operations and research tools">
         <ul className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4">
           {EXTRA_PAGES.map((n) => (

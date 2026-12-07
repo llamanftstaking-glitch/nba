@@ -287,7 +287,9 @@ def test_no_real_money_surface(app):
                         "/api/v1/player-props/manual",
                         "/api/v1/player-props/manual/{entry_id}/withdraw",
                         # read-only process check (POST only because it takes a body; READ ONLY transaction)
-                        "/api/v1/process/check"]
+                        "/api/v1/process/check",
+                        # Owner enters the free Odds API key once (D-045): stored encrypted, never returned.
+                        "/api/v1/settings/providers/odds-api", "/api/v1/settings/providers/odds-api/delete"]
     assert all(set(ops) <= {"get", "post"} for ops in spec.values())  # no PUT/PATCH/DELETE anywhere
 
 

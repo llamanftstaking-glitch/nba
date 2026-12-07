@@ -46,7 +46,8 @@ NOT_REALTIME = "Observations come from our server polling each source on a sched
 
 
 def _odds_api_connected() -> bool:
-    return bool(cfg.odds_api_key)
+    from .credentials import odds_api_configured
+    return odds_api_configured()
 
 
 def providers_status(s) -> list[dict]:

@@ -432,6 +432,27 @@ async function liveFlow(page, label, errors, shot) {
   await go("/players/9004");
   check(`[${label}] player: no live block content for a player who is not playing`, (await page.locator('[data-testid="player-live"][data-live="1"]').count()) === 0);
 
+  // --- owner enters the free Odds API key in Settings (D-045) ---
+  if (!isMobile) {
+    await go("/settings");
+    const ok = page.locator('[data-testid="odds-key"]');
+    await ok.waitFor({ timeout: 8000 }).catch(() => {});
+    check(`[${label}] settings: Odds API key panel shows Not connected`, /Not connected/.test(await page.locator('[data-testid="odds-key-state"]').innerText().catch(() => "")));
+    check(`[${label}] settings: the key field is a password field`, (await page.locator('[data-testid="odds-key-input"]').getAttribute("type")) === "password");
+    await page.fill('[data-testid="odds-key-input"]', "wrongKey0000000000000000");
+    await page.click('[data-testid="odds-key-save"]');
+    await page.locator('[data-testid="odds-key-msg"]').waitFor({ timeout: 8000 }).catch(() => {});
+    check(`[${label}] settings: a rejected key shows the reason and is cleared from the field`, /rejected/i.test(await page.locator('[data-testid="odds-key-msg"]').innerText().catch(() => "")) && (await page.inputValue('[data-testid="odds-key-input"]')) === "");
+    await page.fill('[data-testid="odds-key-input"]', "fixtureOddsKey0000000000");
+    await page.click('[data-testid="odds-key-save"]');
+    await page.waitForFunction(() => /Connected/.test(document.querySelector('[data-testid="odds-key-state"]')?.textContent ?? ""), null, { timeout: 8000 }).catch(() => {});
+    const txt = await page.locator("body").innerText();
+    check(`[${label}] settings: saving shows Connected and the key never appears on the page`, /Connected/.test(await page.locator('[data-testid="odds-key-state"]').innerText()) && !txt.includes("fixtureOddsKey0000000000"));
+    await page.click('[data-testid="odds-key-delete"]');
+    await page.waitForFunction(() => /Not connected/.test(document.querySelector('[data-testid="odds-key-state"]')?.textContent ?? ""), null, { timeout: 8000 }).catch(() => {});
+    check(`[${label}] settings: Remove disconnects`, /Not connected/.test(await page.locator('[data-testid="odds-key-state"]').innerText()));
+  }
+
   // --- top picks live (owner: see the top picks while the games are played) ---
   await go("/live/top-picks");
   const tp = page.locator('[data-testid="live-top-pick"]');
