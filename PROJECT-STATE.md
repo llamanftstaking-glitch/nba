@@ -72,5 +72,5 @@ Top picks by stat and Top picks live IMPLEMENTED, TESTED on fixtures (backend an
 ## 2026-11-29: 0.9.0 Parlay Pro, owner approved
 Parlay Builder `/parlay-builder`, market observations (Kalshi mirror, DraftKings via ESPN public data), six scanners, saved slips, separate Top One / Top Two tracking. TESTED: backend 205 passed; browser smoke 3858 passed, 0 failed; checked on the real 2026-11-29 slate in the development database (10 games, about 11,400 DraftKings listings, 131 of 131 players matched). NOT VERIFIED: Server M timing and memory with about twice the selections per edition; FanDuel (no key); Fanatics (no free source).
 
-## 2026-12-05: 0.10.0 owner process check (awaiting owner approval)
-Process check in the Parlay Builder slip (props and moneyline steps, slip rules), owner real-slip log and My slips, risk policy 1.5 (thin legs out of top picks, slip-ready tiers). TESTED: backend 232 passed; browser smoke on the mock; checked on the real 2026-12-05 slate in a development copy. NOT VERIFIED on Server M.
+## 2026-12-07: 0.10.0 owner process check (owner approved, released)
+Process check in the Parlay Builder slip (props and moneyline steps, slip rules), owner real-slip log and My slips, risk policy 1.5 (thin legs out of top picks, slip-ready tiers). TESTED: backend 232 passed; browser smoke 3932 passed, 0 failed; checked on the real 2026-12-05 slate in a development copy. NOT VERIFIED on Server M.

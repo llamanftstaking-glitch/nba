@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.10.0 — in progress (owner process checks; risk policy 1.5) — branch `feature/process-check-api`
+## 0.10.0 — 2026-12-07 (owner process check in the Parlay Builder, My slips, risk policy 1.5; owner approved)
 * Owner decision D-044 ("Do both"). Risk policy `gizer-risk-1.5`: an over on 1+ steals or 1+ threes (line below 1) is a
   thin leg and is never a top pick (ranked list, by-stat boards, Top One / Top Two, combinations, automatic paper tickets).
   The owner's slip floors are tiers, not a top-pick floor: each selection has `slip_tiers` (`legs_3_4`: 80%+, or 78-79.9%
