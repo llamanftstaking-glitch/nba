@@ -283,7 +283,11 @@ class EspnProvider(BaseProvider):
     Unofficial endpoint (no published contract). See DATA-SOURCES.md for the licensing caveat.
     """
     name = "espn"
-    base_url = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba"
+
+    @property
+    def base_url(self) -> str:
+        # Configuration, not a constant (D-049): the host can be changed on the server without a release.
+        return self.settings.espn_site_base_url
 
     def scoreboard(self, d: date) -> tuple[list[GameRec], list[OddsRec]]:
         if not self.settings.espn_enabled:

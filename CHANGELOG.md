@@ -1,5 +1,12 @@
 # Changelog
 
+## ESPN host and polling rate (D-049)
+* The ESPN site API is read from `site.web.api.espn.com` (setting `GIZER_ESPN_SITE_BASE_URL`), an owner decision made
+  knowing it steps around ESPN's refusal of the server on the other host.
+* Live polling slowed about fourfold: 60 s in play (was 15), 120 s near tip-off and at halftime (was 45), 600 s for
+  games later today (was 180); stale after 240 s (was 90). The page text that states the cadence follows the setting.
+* Not built yet: a schedule source independent of ESPN (The Odds API `/events`).
+
 ## Official NBA injury report (D-048)
 * Production outage found: since 2026-12-02 12:40 ET ESPN's CDN has refused every request from Server M to
   `site.api.espn.com` (HTTP 403, Access Denied; the same requests succeed from other addresses). No injury snapshot

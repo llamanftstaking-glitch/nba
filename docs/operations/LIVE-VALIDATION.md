@@ -45,3 +45,10 @@ Run of `gizer live` against the real provider while six games were in progress:
 | Screens during a real game on production, and screenshots | NOT VERIFIED until the owner views them during a game |
 | NBA live endpoints | NOT VERIFIED (403 from the build environment) |
 | Postgame corrections after the final box | The scheduled settlement and historical jobs re-import final box scores as before; live rows are refreshed once more after the provider marks a game final |
+
+## Cadence change, 2026-12-08 (D-049)
+The poller now asks every 60 s while a game is in progress (was 15), every 120 s near tip-off and at halftime (was
+45) and every 600 s for games later in the day (was 180); a game is labelled stale after 240 s (was 90). Reason: at
+the old cadence the server made 5,000 to 6,000 requests a day and ESPN's CDN refused its address. Everything above
+that states a shorter interval describes the earlier configuration. Do not shorten these without an owner decision.
+

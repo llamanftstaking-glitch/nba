@@ -113,6 +113,7 @@ Cause VERIFIED on Server M: ESPN's CDN refuses the server's address on `site.api
 12:40 ET; 200 from elsewhere). Effects: no injury snapshot (every record held back), and from 2026-12-08 no schedule
 rows either (the games table ends at 2026-12-07), so nothing can be researched for today.
 Injuries: the NBA's official report is now the primary source (IMPLEMENTED, TESTED, backend 262 passed; checked once
-against the live report). **Schedule, live scores and game summaries are still BLOCKED** and need an owner decision
-(DATA-SOURCES.md, "ESPN access from Server M").
+against the live report). Schedule, live scores and game summaries: by owner decision D-049 the ESPN site API is read from a second ESPN
+host and polled about four times less often. IMPLEMENTED, TESTED. Whether ESPN keeps answering that host is NOT
+VERIFIED over time. A schedule source independent of ESPN is NOT built.
 

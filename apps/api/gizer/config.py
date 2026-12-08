@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     odds_api_monthly_quota: int = 500  # free tier; hard cap enforced in code
     odds_api_monthly_cost_usd: float = 0.0
     espn_enabled: bool = True
+    # ESPN's public site API (schedule, scores, summaries, injuries). D-049, owner decision 2026-12-08: the web host
+    # is used because ESPN's CDN refuses Server M on site.api.espn.com; the request volume was cut at the same time.
+    espn_site_base_url: str = "https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba"
     nba_injury_report_enabled: bool = True   # the league's official injury report PDF, tried first (D-048)
     kalshi_enabled: bool = True          # public read-only market data; no key, no trading
     kalshi_poll_minutes: int = 5         # observation cadence while games are upcoming (polling; not real-time)
@@ -43,10 +46,12 @@ class Settings(BaseSettings):
 
     # GIZER LIVE (server-side polling of the public ESPN feed; observations are delayed, never "real time")
     live_enabled: bool = True
-    live_poll_seconds: int = 15            # while a game is in progress
-    live_pregame_poll_seconds: int = 45    # within 20 minutes of tipoff, or everything at halftime
-    live_idle_poll_seconds: int = 180      # games later today
-    live_stale_seconds: int = 90           # a live game not observed for this long is labelled stale
+    # Cadences were 15 / 45 / 180 s until 2026-12-08. At that rate the server made 5,000 to 6,000 requests a day and
+    # ESPN's CDN began refusing its address (D-049). Do not shorten these without an owner decision.
+    live_poll_seconds: int = 60            # while a game is in progress
+    live_pregame_poll_seconds: int = 120   # within 20 minutes of tipoff, or everything at halftime
+    live_idle_poll_seconds: int = 600      # games later today
+    live_stale_seconds: int = 240          # a live game not observed for this long is labelled stale (four polls)
 
     # LLM (optional; platform is fully functional without it)
     llm_provider: str = ""

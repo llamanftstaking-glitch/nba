@@ -48,6 +48,6 @@ private research use only, same review as the other sources before any other use
 `site.api.espn.com` has answered Server M with HTTP 403 since 2026-12-02 12:40 ET (address-level refusal by the CDN).
 Affected: schedule and pregame game lines (`/scoreboard`), live scores, game summaries, the ESPN injury page. Not
 affected from Server M on 2026-12-08: `sports.core.api.espn.com` (DraftKings listings, D-042), Kalshi, pbpstats, The
-Odds API, the NBA injury report. The refusal is not worked around; replacing or re-routing the schedule and score
-feeds needs an owner decision.
+Odds API, the NBA injury report. D-049 (owner, 2026-12-08): the site API is now read from `site.web.api.espn.com` and polled about four
+times less often. A schedule source independent of ESPN is planned and not built.
 
