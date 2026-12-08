@@ -390,8 +390,11 @@ def _refresh_inputs(d: date, job_id):
 
 def _inj():
     r = ingestion.ingest_injuries()
-    return {"summary": f"{r['rows']} injury rows snapshotted from ESPN; {r['unmatched_players']} not matched to a known player",
-            "data": r, "sources": ["espn"]}
+    src = r.get("source") or "espn"
+    name = {"nba_official": "the NBA's official injury report", "espn": "ESPN"}.get(src, src)
+    pend = f"; {r['teams_not_submitted']} team(s) had not submitted yet" if r.get("teams_not_submitted") else ""
+    return {"summary": f"{r['rows']} injury rows snapshotted from {name}; {r['unmatched_players']} not matched to a known player{pend}",
+            "data": r, "sources": [src]}
 
 
 def job_edition(args: dict, job_id=None) -> dict:

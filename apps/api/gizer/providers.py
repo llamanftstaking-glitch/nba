@@ -141,6 +141,7 @@ class GameRec(BaseModel):
     provider: str
     nba_game_id: str | None = None
     espn_event_id: str | None = None
+    source_id: str | None = None   # another source's own event id, used only to name a row neither id above can name
     season: str
     game_date: date
     tipoff_utc: datetime | None = None
@@ -512,6 +513,23 @@ class OddsApiProvider(BaseProvider):
 
     def events(self) -> list[dict]:
         return self.get_json("/sports/basketball_nba/events", cost=0)
+
+    def schedule(self, d: date) -> list[GameRec]:
+        """Games on one Eastern date from the events list: teams and tip-off time only (D-049). The events list costs
+        no credits. It carries no score, no venue and no ESPN or NBA id, so it can only tell us that a game exists."""
+        out = []
+        for ev in self.events():
+            try:
+                tip = datetime.fromisoformat(ev["commence_time"].replace("Z", "+00:00"))
+                h, a = name_to_team(ev["home_team"]), name_to_team(ev["away_team"])
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+            gdate = tip.astimezone(ET).date()
+            if gdate != d or h is None or a is None:
+                continue
+            out.append(GameRec(provider=self.name, source_id=str(ev.get("id") or "") or None, season=season_for_date(gdate),
+                               game_date=gdate, tipoff_utc=tip, home_team_id=h, away_team_id=a, status="scheduled"))
+        return out
 
     def player_props(self, event_id: str, markets=tuple(PROP_MARKETS), regions: str = "us") -> list[OddsRec]:
         data = self.get_json(f"/sports/basketball_nba/events/{event_id}/odds",

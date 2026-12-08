@@ -184,3 +184,55 @@ def test_a_healthy_team_is_on_the_report_through_its_matchup(db):
     r = ingestion.ingest_injuries(Official([("Alpha Fixture", "Fixture Aces", "Out"), ("Beta Fixture", "Fixture Bears", "Out")], matchup="FXB@FXA"))
     assert (r["changes"], r["material_changes"]) == (1, 1)
 
+
+
+def test_schedule_falls_back_to_the_odds_api_events_when_espn_fails(db, monkeypatch):
+    """D-049: a refusal by ESPN must not leave the day without games. The events list gives teams and tip-off only."""
+    from datetime import date
+    from gizer.providers import TEAMS, GameRec, OddsApiProvider, season_for_date
+    from gizer import providers as P
+    (h_id, _, h_name, _), (a_id, _, a_name, _) = TEAMS[0], TEAMS[1]
+    with gdb.session_scope() as s:
+        for tid, abbr, name, espn in (TEAMS[0], TEAMS[1]):
+            if not s.get(gdb.Team, tid):
+                s.add(gdb.Team(id=tid, abbr=abbr, name=name, espn_abbr=espn))
+        if not s.get(gdb.Season, season_for_date(date(2026, 12, 9))):
+            s.add(gdb.Season(id=season_for_date(date(2026, 12, 9)), start_year=2026))
+    events = [{"id": "abcdef0123456789abcdef", "commence_time": "2026-12-10T00:30:00Z", "home_team": h_name, "away_team": a_name},
+              {"id": "ffff", "commence_time": "2026-12-11T00:30:00Z", "home_team": h_name, "away_team": a_name},   # another day
+              {"id": "eeee", "commence_time": "2026-12-10T01:00:00Z", "home_team": "Not A Team", "away_team": a_name},
+              {"id": "dddd"}]                                                                                        # malformed
+
+    class EspnDown:
+        def scoreboard(self, d):
+            raise ProviderError("espn /scoreboard: HTTP 403")
+
+    monkeypatch.setattr(ingestion, "EspnProvider", EspnDown)
+    monkeypatch.setattr(OddsApiProvider, "events", lambda self: events)
+    r = ingestion.ingest_slate(date(2026, 12, 9))
+    assert (r["games"], r["source"], r["odds_available"]) == (1, "oddsapi", False) and "HTTP 403" in r["note"]
+    with gdb.session_scope() as s:
+        g = s.scalar(select(gdb.Game).where(gdb.Game.id == "Oabcdef01234"))
+        assert g is not None and (g.home_team_id, g.away_team_id, g.status, g.provider) == (h_id, a_id, "scheduled", "oddsapi")
+        assert g.game_date == date(2026, 12, 9) and g.tipoff_utc is not None and g.espn_event_id is None
+    # ESPN answering later describes the same row (matched on date and teams) and adds its own id; no duplicate game.
+    with gdb.session_scope() as s:
+        g2 = ingestion.upsert_game(s, GameRec(provider="espn", espn_event_id="401999", season=season_for_date(date(2026, 12, 9)),
+                                              game_date=date(2026, 12, 9), home_team_id=h_id, away_team_id=a_id, status="scheduled"))
+        assert g2.id == "Oabcdef01234" and g2.espn_event_id == "401999"
+        n = len(list(s.scalars(select(gdb.Game).where(gdb.Game.game_date == date(2026, 12, 9), gdb.Game.home_team_id == h_id))))
+        assert n == 1
+
+    with gdb.session_scope() as s:   # a game under way is never set back to scheduled by the second source
+        s.get(gdb.Game, "Oabcdef01234").status = "live"
+    monkeypatch.setattr(OddsApiProvider, "events", lambda self: events)
+    ingestion.ingest_slate(date(2026, 12, 9))
+    with gdb.session_scope() as s:
+        assert s.get(gdb.Game, "Oabcdef01234").status == "live"
+
+    def no_key(self):
+        raise P.ProviderDisabled("The Odds API key is not configured")
+
+    monkeypatch.setattr(OddsApiProvider, "events", no_key)
+    with pytest.raises(ProviderError, match="No schedule source answered.*HTTP 403.*not configured"):
+        ingestion.ingest_slate(date(2026, 12, 9))

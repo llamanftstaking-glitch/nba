@@ -5,7 +5,9 @@
   knowing it steps around ESPN's refusal of the server on the other host.
 * Live polling slowed about fourfold: 60 s in play (was 15), 120 s near tip-off and at halftime (was 45), 600 s for
   games later today (was 180); stale after 240 s (was 90). The page text that states the cadence follows the setting.
-* Not built yet: a schedule source independent of ESPN (The Odds API `/events`).
+* Schedule fallback: when ESPN cannot be read, the day's games come from The Odds API's events list (no credit cost).
+  It never marks a game final, never sets a live game back to scheduled, and brings no quotes.
+* The Agents page names the real injury source and says when a team had not submitted its report.
 
 ## Official NBA injury report (D-048)
 * Production outage found: since 2026-12-02 12:40 ET ESPN's CDN has refused every request from Server M to

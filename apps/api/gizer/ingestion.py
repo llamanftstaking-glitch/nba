@@ -41,7 +41,14 @@ def upsert_game(s, rec: GameRec) -> Game:
                                         Game.game_date.between(rec.game_date - timedelta(days=1),
                                                                rec.game_date + timedelta(days=1))))
     if g is None:
-        gid = rec.nba_game_id or f"E{rec.espn_event_id}"
+        if rec.nba_game_id:
+            gid = rec.nba_game_id
+        elif rec.espn_event_id:
+            gid = f"E{rec.espn_event_id}"
+        elif rec.source_id:
+            gid = f"O{rec.source_id[:11]}"   # a game known only from the second schedule source (D-049)
+        else:
+            raise ValueError("a new game needs an id from its source")
         g = Game(id=gid, season=rec.season, game_date=rec.game_date, home_team_id=rec.home_team_id,
                  away_team_id=rec.away_team_id, provider=rec.provider, status=rec.status)
         s.add(g)
@@ -53,8 +60,9 @@ def upsert_game(s, rec: GameRec) -> Game:
         g.tipoff_utc = rec.tipoff_utc
     if rec.venue:
         g.venue = rec.venue
-    # never regress a final game back to scheduled
-    if not (g.status == "final" and rec.status != "final"):
+    # never regress a final game back to scheduled; and the second schedule source knows only that a game exists, so it
+    # never changes the status of a game that is already under way
+    if not (g.status == "final" and rec.status != "final") and not (rec.provider == "oddsapi" and g.status == "live"):
         g.status = rec.status
     if rec.status == "final" and rec.home_points is not None:
         g.home_points, g.away_points = rec.home_points, rec.away_points
@@ -121,9 +129,26 @@ def ingest_results(season: str, max_boxes: int | None = None, provider: PbpStats
 
 
 def ingest_slate(d: date, provider: EspnProvider | None = None) -> dict:
-    """Schedule + pregame game-level quotes for one ET date. Odds are appended only when they changed."""
+    """Schedule + pregame game-level quotes for one ET date. Odds are appended only when they changed.
+
+    ESPN is the schedule source. When it cannot be read, the day's games are taken from The Odds API's events list
+    (teams and tip-off only, no credit cost) so that a refusal by ESPN never leaves the day without games (D-049).
+    That path adds or updates game rows only: it never marks a game final and brings no quotes."""
     p = provider or EspnProvider()
-    games, odds = p.scoreboard(d)
+    try:
+        games, odds = p.scoreboard(d)
+    except (ProviderError, ProviderDisabled) as e:
+        if provider is not None:
+            raise
+        try:
+            games = OddsApiProvider().schedule(d)
+        except (ProviderError, ProviderDisabled) as e2:
+            raise ProviderError(f"No schedule source answered. {e} | {e2}") from e
+        with session_scope() as s:
+            for r in games:
+                upsert_game(s, r)
+        return {"date": d.isoformat(), "games": len(games), "odds_rows_appended": 0, "odds_available": False,
+                "source": "oddsapi", "note": f"Schedule from The Odds API events list because ESPN failed: {e}"}
     n_new_odds = 0
     with session_scope() as s:
         ids = {}

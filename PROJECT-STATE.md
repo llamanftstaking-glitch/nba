@@ -115,5 +115,9 @@ rows either (the games table ends at 2026-12-07), so nothing can be researched f
 Injuries: the NBA's official report is now the primary source (IMPLEMENTED, TESTED, backend 262 passed; checked once
 against the live report). Schedule, live scores and game summaries: by owner decision D-049 the ESPN site API is read from a second ESPN
 host and polled about four times less often. IMPLEMENTED, TESTED. Whether ESPN keeps answering that host is NOT
-VERIFIED over time. A schedule source independent of ESPN is NOT built.
+VERIFIED over time. Schedule fallback from The Odds API events list: IMPLEMENTED, TESTED (backend 263 passed), NOT
+VERIFIED against the live service.
+DEPLOYED 2026-12-08 14:02 ET (`e0a7e74`) and VERIFIED on Server M: two games for the day and the week's schedule
+loaded, 16 players from the 2:00 PM official injury report, ESPN scoreboard answering 200 on the new host, update
+edition v3 with 3,169 evaluated lines (413 standard, 462 watchlist, 2,294 rejected, none stale).
 
