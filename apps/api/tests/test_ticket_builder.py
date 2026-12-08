@@ -42,7 +42,7 @@ def _sel(s, eid, gid, market, pid, tid, side, line, prob, be, *, book="Kalshi", 
 @pytest.fixture(scope="module")
 def app(db):
     st = seed_synthetic()
-    teams, players = st["teams"], st["players"]
+    players = st["players"]
     with gdb.session_scope() as s:
         s.add(gdb.User(email="owner@test.local", password_hash=_ph.hash("correct horse battery"), role="owner"))
         s.add(gdb.User(email="viewer@test.local", password_hash=_ph.hash("viewer password 123"), role="viewer"))
