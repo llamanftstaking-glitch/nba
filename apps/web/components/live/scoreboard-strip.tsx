@@ -73,14 +73,16 @@ export function ScoreboardStrip() {
           <span className="flex-1" />
           {!collapsed && d && (
             <div className="flex items-center gap-1" role="group" aria-label="Scoreboard day">
-              <button type="button" aria-pressed={which === "yesterday"} className={cn(dayBtn, which === "yesterday" ? on : off)} onClick={() => setDay(which === "tomorrow" ? undefined : d.prev)} data-testid="strip-yesterday">
-                Yesterday
+              <button type="button" aria-pressed={which === "yesterday"} className={cn(dayBtn, which === "yesterday" ? on : off)} onClick={() => setDay(which === "tomorrow" ? undefined : d.prev)} data-testid="strip-yesterday" aria-label="Yesterday">
+                <span className="max-[359px]:hidden">Yesterday</span>
+                <span className="hidden max-[359px]:inline" aria-hidden>Yest</span>
               </button>
               <button type="button" aria-pressed={which === "today"} className={cn(dayBtn, which === "today" ? on : off)} onClick={() => setDay(undefined)} data-testid="strip-today">
                 Today
               </button>
-              <button type="button" aria-pressed={which === "tomorrow"} className={cn(dayBtn, which === "tomorrow" ? on : off)} onClick={() => setDay(which === "yesterday" ? undefined : d.next)} data-testid="strip-tomorrow">
-                Tomorrow
+              <button type="button" aria-pressed={which === "tomorrow"} className={cn(dayBtn, which === "tomorrow" ? on : off)} onClick={() => setDay(which === "yesterday" ? undefined : d.next)} data-testid="strip-tomorrow" aria-label="Tomorrow">
+                <span className="max-[359px]:hidden">Tomorrow</span>
+                <span className="hidden max-[359px]:inline" aria-hidden>Tmrw</span>
               </button>
             </div>
           )}

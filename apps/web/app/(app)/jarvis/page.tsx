@@ -341,7 +341,7 @@ export default function JarvisPage() {
   const right = <RightColumn conversation={chat.conversation} tools={tools} streaming={chat.streaming} state={state.data} lastModel={lastModel} />;
 
   return (
-    <div className="flex h-[calc(100dvh-var(--chrome-h)-6.5rem)] min-h-[560px] flex-col lg:h-[calc(100dvh-var(--chrome-h)-3rem)] lg:min-h-[520px]" data-testid="jarvis-page">
+    <div className="flex h-[calc(100dvh-var(--chrome-h)-var(--tabbar-total)-1rem)] min-h-[320px] flex-col lg:h-[calc(100dvh-var(--chrome-h)-3rem)] lg:min-h-[520px]" data-testid="jarvis-page">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b-2 border-ink pb-3" data-testid="jarvis-statusbar">
         <JarvisMark className="h-8 w-8" active={chat.streaming} />
         <h1 className="h-page">JARVIS</h1>
@@ -357,8 +357,8 @@ export default function JarvisPage() {
         <p className="hidden w-full text-sm text-muted lg:block">The research assistant. Answers are assembled from tool calls over the platform’s verified records; it never produces a probability.</p>
       </div>
 
-      <div className="grid min-h-0 flex-1 gap-x-12 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px]">
-        <section className="flex min-h-0 flex-col pb-1" aria-label="JARVIS workspace">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-x-12 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px]">
+        <section className="flex min-h-0 min-w-0 flex-col pb-1" aria-label="JARVIS workspace">
           <Tabs label="JARVIS section" size="sm" scroll value={tab} onChange={(t) => setParams({ tab: t === "conversation" ? null : t })} items={TABS.map(([id, label]) => ({ id, label }))} />
           {tab === "conversation" ? (
             <JarvisConversationView

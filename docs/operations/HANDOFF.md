@@ -30,10 +30,10 @@ How to find it (owner signed in, or on the server):
 2. Agents page → "Injury Intelligence Analyst" → Summary / error.
 3. On the server:
    ```bash
-   cd /opt/gizer-nba && docker compose exec db psql -U gizer -d gizer_nba -c "select started_at, status, left(error,200) from agent_executions where agent like 'agent-04%' order by id desc limit 10"
+   cd /opt/gizer-nba && docker compose exec postgres psql -U gizer -d gizer_nba -c "select started_at, status, left(error,200) from agent_executions where agent like 'agent-04%' order by id desc limit 10"
    ```
    ```bash
-   cd /opt/gizer-nba && docker compose exec db psql -U gizer -d gizer_nba -c "select called_at, status, ok, left(error,120) from provider_calls where endpoint='/injuries' order by id desc limit 10"
+   cd /opt/gizer-nba && docker compose exec postgres psql -U gizer -d gizer_nba -c "select called_at, status, ok, left(error,120) from provider_calls where endpoint='/injuries' order by id desc limit 10"
    ```
    ```bash
    cd /opt/gizer-nba && docker compose exec worker gizer run-job availability_watch
@@ -89,7 +89,7 @@ Options to put to the owner (do not choose for him; a paid plan needs explicit a
 
 If he picks 1 or 3: new scheduled job, `OddsApiProvider.player_props(markets=...)` already takes the market list, add
 `bookmakers=fanduel` only if the provider documents it as not changing cost, keep the credit pre-check, update the test
-above deliberately, record the decision (D-047) and update `docs/data/MARKET-OBSERVATIONS.md`. Call it scheduled or
+above deliberately, record the decision (the next free number; D-047 is Project Pocket) and update `docs/data/MARKET-OBSERVATIONS.md`. Call it scheduled or
 polled, never real-time.
 
 ## 5. What happened 2026-12-05 to 12-08 (details in `CHANGELOG.md`, `docs/DECISIONS.md`)

@@ -1,7 +1,8 @@
 # Deployment — Server M
 
-Status: **NOT DEPLOYED.** The build session had no access to Server M. Everything below was exercised on a
-local Docker engine (build, migrate, start, health, restart, backup, restore) but not on the server.
+Status: **DEPLOYED 2026-11-24** at https://nba.gizergroup.com (see `PROJECT-STATE.md`). The steps below were
+exercised on a local Docker engine (build, migrate, start, health, restart, backup, restore). On the server itself,
+backup and restore and recovery after a reboot are still NOT VERIFIED.
 
 ## Prerequisites on Server M
 * Docker Engine with the compose plugin; outbound HTTPS to `api.pbpstats.com`, `site.api.espn.com`

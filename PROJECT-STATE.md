@@ -91,3 +91,17 @@ injury report), `POST /parlay/odds-api/refresh-all` (owner, credit pre-check, qu
 `build_research_ticket`. Frontend NOT built; NOT VERIFIED on live FanDuel data; NOT released. BLOCKED for real use by the
 stale injury report on production (cause NOT VERIFIED). Open owner decision: automatic FanDuel fetching within the
 500-credit free tier. Work continues on the owner's Mac: `docs/operations/HANDOFF.md`.
+
+## 2026-12-08: Project Pocket (phone experience), milestone 1 IN PROGRESS on `feature/project-pocket` (D-047)
+Rendered audit of the phone experience done (`docs/mobile/MOBILE-UX-AUDIT.md`: 46 routes, six viewports, fixture data,
+emulation). Milestone 1, the phone shell (tabs Home / Games / Builder / JARVIS / More, sticky top bar, date and
+scoreboard only where used, one-column More, builder inside the tab bar, JARVIS height), is IMPLEMENTED and TESTED
+against the e2e mock; results in `docs/mobile/TEST-REPORT.md`. NOT VERIFIED on a physical phone or against the real
+backend. NOT merged to `main`, NOT released: the owner approves the before-and-after screenshots first. Milestones 2
+to 8 not started (`docs/mobile/DESIGN-SYSTEM.md` section 7).
+
+## 2026-12-08: project audit
+Security, backend, infrastructure and frontend audits were run on `main` at `d264a7c`. The reports are held outside
+this repository while it is public (the security report describes the server). Backend suite re-run: 252 passed.
+Production injury outage: cause still NOT VERIFIED (no server access in the audit session).
+

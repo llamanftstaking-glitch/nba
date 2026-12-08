@@ -141,11 +141,11 @@ only decides how it looks. The complete list is in `docs/architecture/FRONTEND-I
 | Icons | The lucide icon each entry had on main. Here they identify the entries of a menu the owner already knows; elsewhere the "no icon beside a heading" rule stands. |
 | Live dot | Orange, beside Live Games, only while a game is live. |
 | Top bar | Slim, sheet ground: date control, search, Ask JARVIS (ink button), account. Sticky from 768px. |
-| Phone | Bottom bar Home, Games, Props, Parlays, More; the current tab has a 3px ink top rule and bold label. More opens a sheet with the same groups plus "Also", each row at least 44px, the current row marked as in the sidebar. |
+| Phone and tablet (below 1024px) | Project Pocket (D-047). Sticky top bar: brand, search, Ask JARVIS. Bottom bar Home, Games, Builder, JARVIS, More; a tab stays lit anywhere inside its section (`lib/pocket-nav.ts`), marked by a 3px ink top rule and a bold label. More opens a sheet listing every page that is not a tab in one column, grouped Research, Games, Player Intelligence, Knowledge, Market Watch, Performance, System, each row 48px, the current row marked as in the sidebar. The date control appears only on pages that read the slate date; the scoreboard strip only on Home, Today's Games and the live pages. The bar steps aside while the on-screen keyboard is up; fixed bars above it use `--tabbar-total`. |
 | Breadcrumb | On detail pages only: `List page / this record`. |
 
-Rules: the menu's groups, order, names and URLs change only by owner decision, and the smoke test fails if they
-differ from main; no page is reachable only by URL; every route has its own document title; the skip link stays the
+Rules: the menu's groups, order, names and URLs change only by owner decision, and the smoke test fails if the
+sidebar differs from main or the phone tabs differ from D-047; no page is reachable only by URL; every route has its own document title; the skip link stays the
 first Tab stop.
 
 ## 7. State patterns

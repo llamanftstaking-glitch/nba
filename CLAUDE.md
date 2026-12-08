@@ -64,6 +64,21 @@ fixed finding is not reintroduced.
   uppercase tracked micro-labels as the default label style, monospace for ordinary numbers, body or table text
   below 13px, icons and badges that carry no information, and empty boxes that keep their frame.
 
+## Mobile-first acceptance (PROJECT POCKET, D-047)
+The phone is a first-class client: same data, same URLs, its own shell (`components/shell/bottom-nav.tsx`,
+`lib/pocket-nav.ts`). Read `docs/mobile/MOBILE-UX-AUDIT.md` and `docs/mobile/DESIGN-SYSTEM.md` before frontend work.
+* No frontend change is promoted to `production` until it passes at 320, 390 and 430 px wide in a rendered browser:
+  no horizontal page scroll, no text below 13px, buttons, tabs and row actions at least 44px, nothing hidden under
+  the tab bar or the keyboard, and the browser back button returns where the owner came from.
+* Five phone destinations: Home, Games, Builder, JARVIS, More. A new page joins a tab's section or the More list in
+  `lib/pocket-nav.ts`; it never becomes a sixth tab and is never reachable only by URL.
+* A wide table gets compact rows with detail on demand, or scrolls inside its own labelled region. A filter panel
+  becomes a sheet with Apply and Reset. Do not squeeze a desktop multi-column layout onto a phone.
+* Fixed bars sit above the tab bar with `--tabbar-total`; nothing but the tab bar uses `bottom-0` below 1024px.
+* Emulation is not a phone: say "checked in emulation" unless a physical device was used. Record results in
+  `docs/mobile/TEST-REPORT.md`.
+* Pocket changes presentation only. It never changes a ranking, a probability, a risk rule or the JARVIS budget.
+
 ## GIZER CORTEX rules
 Read `docs/cortex/ARCHITECTURE.md` and `docs/cortex/CONTENT-SCHEMA.md` before changing `gizer/cortex.py`, `gizer/api_cortex.py` or anything in `gizer/cortex_data/`.
 * Knowledge records are original text. Never paste from a book, site, rulebook or glossary. Cite sources by key; mark `checked_against_source` only when the source was actually opened and agrees.

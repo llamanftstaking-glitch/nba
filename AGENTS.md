@@ -50,3 +50,8 @@ The twenty CORTEX departments are sections of one knowledge library, not running
 role consult them through `search_basketball_knowledge` and `get_basketball_concept`, and read evidence-derived
 profiles through `get_player_dna` and `get_team_dna`. See `docs/cortex/`.
 
+## Phone experience (Project Pocket, D-047)
+Any change under `apps/web` is checked on a phone before it is called done: read `CLAUDE.md` "Mobile-first
+acceptance", `docs/mobile/DESIGN-SYSTEM.md` and `docs/mobile/MOBILE-UX-AUDIT.md`; run `apps/web/e2e/smoke.mjs` and
+`apps/web/e2e/mobile-audit.mjs` (Chromium and WebKit) and record the result in `docs/mobile/TEST-REPORT.md`. The
+phone tabs are Home, Games, Builder, JARVIS, More; the desktop sidebar is not changed by phone work.

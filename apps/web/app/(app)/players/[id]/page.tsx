@@ -340,7 +340,7 @@ function View({ d, id }: { d: PlayerDetail; id: string }) {
           <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1">
             <AvailabilityStatus value={availability} detail={d.injury?.detail} />
             {d.lineup ? (
-              <span className="flex items-center gap-2 text-xs text-muted">
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
                 {d.lineup.role ? titleCase(d.lineup.role) : "Role —"} <LineupStatusLabel status={d.lineup.status} />
               </span>
             ) : (

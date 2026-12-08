@@ -98,13 +98,13 @@ export default function LivePage() {
           d ? (
             <div className="flex items-center gap-1.5" role="group" aria-label="Day">
               <button type="button" className={btn} onClick={() => setDay(d.prev)} data-testid="live-prev">
-                <ChevronLeft className="h-4 w-4" aria-hidden /> Previous day
+                <ChevronLeft className="h-4 w-4" aria-hidden /> <span className="max-[359px]:sr-only">Previous day</span>
               </button>
               <button type="button" className={btn} onClick={() => setDay(undefined)} disabled={d.date === d.today} data-testid="live-today">
                 Today
               </button>
               <button type="button" className={btn} onClick={() => setDay(d.next)} data-testid="live-next">
-                Next day <ChevronRight className="h-4 w-4" aria-hidden />
+                <span className="max-[359px]:sr-only">Next day</span> <ChevronRight className="h-4 w-4" aria-hidden />
               </button>
             </div>
           ) : undefined

@@ -379,7 +379,7 @@ export default function BuilderPage() {
       </div>
 
       {/* Below lg: expandable drawer that sits above the bottom navigation */}
-      <div className="fixed inset-x-0 bottom-14 z-30 border-t border-accent/50 bg-bg2 lg:hidden" data-testid="builder-drawer" data-open={drawerOpen ? "1" : "0"}>
+      <div className="fixed inset-x-0 bottom-[var(--tabbar-total)] z-30 border-t border-accent/50 bg-bg2 lg:hidden" data-testid="builder-drawer" data-open={drawerOpen ? "1" : "0"}>
         <button type="button" aria-expanded={drawerOpen} onClick={() => setDrawerOpen((v) => !v)} className="flex h-11 w-full items-center justify-between px-3 text-sm" data-testid="builder-drawer-toggle">
           <span className="font-semibold text-ink">
             Current combination · <span className="num">{legs.length}</span> leg(s)

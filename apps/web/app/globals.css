@@ -33,6 +33,20 @@
   --gutter: 16px;
   --bar-h: 56px;
   --chrome-h: 0px;
+  /* Phone and tablet tab bar (Project Pocket): its height, and its height with the home-indicator inset. */
+  --tabbar-h: 64px;
+  --tabbar-total: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
+}
+/* The tab bar is hidden from 1024px and while the on-screen keyboard is up. */
+@media (min-width: 1024px) {
+  :root {
+    --tabbar-h: 0px;
+    --tabbar-total: 0px;
+  }
+}
+:root[data-kb="1"] {
+  --tabbar-h: 0px;
+  --tabbar-total: 0px;
 }
 @media (min-width: 768px) {
   :root {

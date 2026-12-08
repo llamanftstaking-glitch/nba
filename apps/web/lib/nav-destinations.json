@@ -1,5 +1,5 @@
 {
-  "note": "The navigation, identical to main:apps/web/lib/nav.ts by owner instruction (2026-11-27): the same four sidebar groups in the same order with the same labels and hrefs, the same nine extra pages, the same four phone tabs. lib/nav.ts adds the icons. The smoke test compares this file with main and opens every entry. `keywords` are for global search only.",
+  "note": "The navigation, identical to main:apps/web/lib/nav.ts by owner instruction (2026-11-27): the same four sidebar groups in the same order with the same labels and hrefs, the same nine extra pages. The phone tabs follow Project Pocket (D-047): Home, Games, Builder, JARVIS, then More. lib/nav.ts adds the icons. The smoke test compares this file with main and opens every entry. `keywords` are for global search only.",
   "groups": [
     {
       "title": "Command Center",
@@ -215,12 +215,12 @@
       "label": "Games"
     },
     {
-      "href": "/player-props",
-      "label": "Props"
+      "href": "/parlay-builder",
+      "label": "Builder"
     },
     {
-      "href": "/parlays",
-      "label": "Parlays"
+      "href": "/jarvis",
+      "label": "JARVIS"
     }
   ]
 }

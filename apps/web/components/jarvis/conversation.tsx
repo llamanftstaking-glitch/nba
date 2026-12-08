@@ -456,7 +456,7 @@ export function JarvisConversationView({
                 ["deep", "Deep review", "Opus, costs more, this message only", deep, () => setDeep(true), "jarvis-deep"],
               ] as const
             ).map(([id, label, hint, on, pick, tid], i) => (
-              <label key={id} title={hint} className={cn("relative inline-flex min-h-[44px] cursor-pointer items-center whitespace-nowrap px-2.5 text-sm font-semibold has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-ink sm:px-3 md:min-h-[40px]", i > 0 && "border-l border-line-strong", on ? "bg-ink text-bg2 has-[:focus-visible]:outline-bg2" : "text-muted hover:text-ink")}>
+              <label key={id} title={hint} className={cn("relative inline-flex min-h-[44px] cursor-pointer items-center whitespace-nowrap px-2.5 text-sm font-semibold max-[359px]:px-1.5 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-ink sm:px-3 md:min-h-[40px]", i > 0 && "border-l border-line-strong", on ? "bg-ink text-bg2 has-[:focus-visible]:outline-bg2" : "text-muted hover:text-ink")}>
                 <input type="radio" name={`jarvis-depth-${compact ? "panel" : "page"}`} value={id} checked={on} onChange={pick} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label={`${label} (${hint})`} data-testid={tid} />
                 {id === "standard" ? label : <><span className={compact ? undefined : "sm:hidden"}>{id === "quick" ? "Quick" : "Deep"}</span>{!compact && <span className="hidden sm:inline">{label}</span>}</>}
               </label>
@@ -468,7 +468,7 @@ export function JarvisConversationView({
               <Square className="h-3.5 w-3.5" aria-hidden /> Stop
             </button>
           ) : (
-            <button type="submit" disabled={(!text.trim() && attachments.length === 0) || preparing} className="inline-flex h-11 shrink-0 items-center gap-2 rounded bg-ink px-4 text-sm font-semibold text-bg2 hover:bg-soft disabled:bg-raised disabled:text-faint" data-testid="jarvis-send">
+            <button type="submit" disabled={(!text.trim() && attachments.length === 0) || preparing} className="inline-flex h-11 shrink-0 items-center gap-2 rounded bg-ink px-4 text-sm font-semibold text-bg2 hover:bg-soft disabled:bg-raised disabled:text-faint max-[359px]:px-3" data-testid="jarvis-send">
               <Send className="h-4 w-4" aria-hidden /> <span className={compact ? "sr-only" : "max-sm:sr-only"}>Send</span>
             </button>
           )}

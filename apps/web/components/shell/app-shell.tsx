@@ -1,15 +1,14 @@
 "use client";
 
-import * as Dialog from "@radix-ui/react-dialog";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Layers, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search, UserRound, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Layers, PanelLeftClose, PanelLeftOpen, Search, UserRound } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { DLink } from "@/lib/date";
-import { EXTRA_PAGES, EXTRA_TITLE, MOBILE_NAV, NAV_GROUPS, isActive, locate, type NavItem } from "@/lib/nav";
-import { Button } from "@/components/ui/button";
+import { EXTRA_TITLE, NAV_GROUPS, isActive, locate, type NavItem } from "@/lib/nav";
+import { phoneShowsDate, phoneShowsStrip } from "@/lib/pocket-nav";
 import { JarvisLauncher, JarvisPanelProvider } from "@/components/jarvis/panel";
 import { LiveDot } from "@/components/live/common";
 import { MilestoneWatcher } from "@/components/live/notifications";
@@ -18,27 +17,12 @@ import { useScoreboard } from "@/lib/live";
 import { Brand } from "./brand";
 import { DateSelector } from "./date-selector";
 import { DisclaimerText } from "./disclaimer";
-import { useReturnFocus } from "@/components/ui/sheet";
+import { BottomNav, LogoutButton } from "./bottom-nav";
 import { SearchDialog } from "./search-dialog";
 
 function useLiveCount() {
   const q = useScoreboard();
   return q.data?.live_count ?? 0;
-}
-
-function LogoutButton({ className }: { className?: string }) {
-  const m = useMutation({
-    mutationFn: api.logout,
-    onSettled: () => {
-      window.location.assign("/login");
-    },
-  });
-  return (
-    <Button className={className} onClick={() => m.mutate()} disabled={m.isPending} data-testid="logout">
-      <LogOut className="h-4 w-4" aria-hidden />
-      {m.isPending ? "Signing out…" : "Log out"}
-    </Button>
-  );
 }
 
 /** Account: who is signed in, and the way out. A small disclosure, closed by Escape or a click elsewhere. */
@@ -158,12 +142,10 @@ function usePageName(pathname: string): { name: string | null; exact: boolean } 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const me = useQuery({ queryKey: ["auth", "me"], queryFn: api.me, staleTime: 5 * 60_000 });
   const here = locate(pathname);
   const { name, exact } = usePageName(pathname);
-  const menuReturnFocus = useReturnFocus(menuOpen);
   const barRef = useRef<HTMLElement | null>(null);
   const subRef = useRef<HTMLDivElement | null>(null);
 
@@ -174,7 +156,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       // storage unavailable; keep the default
     }
   }, []);
-  useEffect(() => setMenuOpen(false), [pathname]);
   const toggle = () => {
     setCollapsed((v) => {
       try {
@@ -210,9 +191,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => ro.disconnect();
   }, []);
 
-  // Same rule as main: Parlays stays lit on its sub-pages; More is lit when none of the four tabs is.
-  const mobileActive = (href: string) => (href === "/parlays" ? pathname.startsWith("/parlays") : isActive(pathname, href));
-  const moreActive = !MOBILE_NAV.some((n) => mobileActive(n.href));
+  // Phones: the date control and the scoreboard strip appear only on pages that use them (Project Pocket).
+  const dateOnPhone = phoneShowsDate(pathname);
+  const stripOnPhone = phoneShowsStrip(pathname);
   const wrap = "mx-auto w-full max-w-[calc(1320px+2*var(--gutter))] px-[var(--gutter)]";
 
   return (
@@ -249,7 +230,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header ref={barRef} className="z-30 border-b border-line bg-bg2 pt-[env(safe-area-inset-top)] md:sticky md:top-0" data-testid="topbar">
+          <header ref={barRef} className="z-30 border-b border-line bg-bg2 pt-[env(safe-area-inset-top)] sticky top-0" data-testid="topbar">
             <div className={cn(wrap, "flex h-[var(--bar-h)] items-center gap-2 md:gap-4")}>
               <DLink href="/" className="shrink-0 rounded lg:hidden">
                 <Brand />
@@ -264,9 +245,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <span className="sr-only xl:hidden">Search pages and players</span>
                   <kbd className="hidden rounded border border-rule-2 px-1.5 text-2xs font-semibold leading-5 text-muted xl:block">/</kbd>
                 </button>
-                <DLink href="/parlay-builder" aria-label="Parlay Builder" className="inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded border-2 border-ink bg-bg2 px-2.5 text-sm font-bold text-ink hover:bg-raised md:px-3.5" data-testid="parlay-builder-button">
+                <DLink href="/parlay-builder" aria-label="Parlay Builder" className="hidden h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded border-2 border-ink bg-bg2 px-3.5 text-sm font-bold text-ink hover:bg-raised lg:inline-flex" data-testid="parlay-builder-button">
                   <Layers className="h-[18px] w-[18px]" aria-hidden />
-                  <span className="xl:hidden max-[379px]:sr-only">Builder</span>
+                  <span className="xl:hidden">Builder</span>
                   <span className="hidden xl:inline">Parlay Builder</span>
                 </DLink>
                 <JarvisLauncher />
@@ -276,14 +257,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           </header>
 
           <div ref={subRef}>
-            <div className="border-b border-line bg-bg2 px-[var(--gutter)] py-0.5 md:hidden">
+            <div className={cn("border-b border-line bg-bg2 px-[var(--gutter)] py-0.5 md:hidden", !dateOnPhone && "hidden")} data-testid="phone-date-row">
               <DateSelector />
             </div>
-            <ScoreboardStrip />
+            <div className={cn(!stripOnPhone && "hidden lg:block")} data-testid="strip-slot">
+              <ScoreboardStrip />
+            </div>
           </div>
           <MilestoneWatcher />
 
-          <main id="main" tabIndex={-1} className="min-w-0 flex-1 pb-16 pt-5 focus:outline-none md:pt-7">
+          <main id="main" tabIndex={-1} className="min-w-0 flex-1 pb-10 pt-4 focus:outline-none md:pt-7 lg:pb-16">
             <div className={wrap}>
               {!exact && here && (
                 <nav aria-label="Breadcrumb" className="mb-3 text-sm text-muted" data-testid="breadcrumb">
@@ -308,7 +291,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           </main>
 
-          <footer className="border-t border-line pb-24 text-sm text-faint lg:pb-0">
+          <footer className="border-t border-line pb-[calc(var(--tabbar-total)+1rem)] text-sm text-faint lg:pb-0">
             <div className={cn(wrap, "flex flex-wrap items-baseline justify-between gap-x-8 gap-y-1 py-5")}>
               <DisclaimerText className="max-w-[70ch]" />
               <p>Scores and prices are polled observations with their timestamps. Model estimates are shown in orange.</p>
@@ -316,63 +299,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           </footer>
         </div>
 
-        {/* Phone and tablet: the same four tabs as before, and More */}
-        <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-bg2 pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Primary mobile" data-testid="bottom-nav">
-          {MOBILE_NAV.map((item) => {
-            const active = mobileActive(item.href);
-            const Icon = item.icon;
-            return (
-              <DLink key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={cn("grid h-16 content-center justify-items-center gap-[3px] border-t-[3px] text-2xs", active ? "border-ink font-bold text-ink" : "border-transparent font-medium text-muted")}>
-                <Icon className="h-5 w-5" aria-hidden />
-                {item.label}
-              </DLink>
-            );
-          })}
-          <button type="button" onClick={() => setMenuOpen(true)} aria-haspopup="dialog" aria-expanded={menuOpen} className={cn("grid h-16 content-center justify-items-center gap-[3px] border-t-[3px] text-2xs", moreActive ? "border-ink font-bold text-ink" : "border-transparent font-medium text-muted")} data-testid="more-button">
-            <Menu className="h-5 w-5" aria-hidden />
-            More
-          </button>
-        </nav>
-
-        {/* More: the four sidebar groups and "Also" (the pages that are not in the sidebar), as before. */}
-        <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
-          <Dialog.Portal>
-            <Dialog.Overlay className="fixed inset-0 z-50 bg-ink/40" />
-            <Dialog.Content aria-describedby={undefined} onCloseAutoFocus={menuReturnFocus} className="fixed inset-x-0 bottom-0 z-50 flex max-h-[88dvh] flex-col rounded-t bg-bg2 pb-[env(safe-area-inset-bottom)] shadow-overlay focus:outline-none" data-testid="more-sheet">
-              <div className="flex items-center justify-between gap-3 border-b-2 border-ink py-2 pl-4 pr-2">
-                <Dialog.Title className="h-sub">More</Dialog.Title>
-                <Dialog.Close aria-label="Close" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-ink hover:bg-raised" data-testid="sheet-close">
-                  <X className="h-5 w-5" aria-hidden />
-                </Dialog.Close>
-              </div>
-              <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
-                {[...NAV_GROUPS, { title: EXTRA_TITLE, items: EXTRA_PAGES }].map((g) => (
-                  <div key={g.title} data-nav-group={g.title}>
-                    <div className="border-b border-rule-2 pb-1 text-sm font-bold text-ink">{g.title}</div>
-                    <ul className="grid grid-cols-2 gap-x-4">
-                      {g.items.map((item) => {
-                        const active = isActive(pathname, item.href);
-                        const Icon = item.icon;
-                        return (
-                          <li key={item.href} className="border-b border-line">
-                            <DLink href={item.href} onClick={() => setMenuOpen(false)} aria-current={active ? "page" : undefined} data-nav-href={item.href} className={cn("flex min-h-[48px] items-center gap-2.5 border-l-4 py-1 pl-2 text-sm", active ? "border-ink bg-raised font-bold text-ink" : "border-transparent text-soft")}>
-                              <Icon className={cn("h-4 w-4 shrink-0", active ? "text-ink" : "text-faint")} aria-hidden />
-                              <span className="min-w-0 leading-tight">{item.label}</span>
-                            </DLink>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                ))}
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                  <span className="min-w-0 break-all text-sm text-muted">{me.data ? `${me.data.user.email}, ${me.data.user.role}` : ""}</span>
-                  <LogoutButton />
-                </div>
-              </div>
-            </Dialog.Content>
-          </Dialog.Portal>
-        </Dialog.Root>
+        {/* Phone and tablet: Home, Games, Builder, JARVIS and More (Project Pocket, D-047). */}
+        <BottomNav />
 
         <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
       </div>

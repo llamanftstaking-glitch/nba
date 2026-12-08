@@ -230,7 +230,7 @@ function SlipBar({ onOpen, open }: { onOpen: () => void; open: boolean }) {
   const slip = useSlip();
   const n = slip.legs.length;
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 border-t-2 border-ink bg-bg2 px-[var(--gutter)] pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 xl:hidden" data-testid="slip-bar">
+    <div className="fixed inset-x-0 bottom-[var(--tabbar-total)] z-40 border-t-2 border-ink bg-bg2 px-[var(--gutter)] pb-2 pt-2 lg:pb-[max(0.5rem,env(safe-area-inset-bottom))] xl:hidden" data-testid="slip-bar">
       <button type="button" onClick={onOpen} aria-haspopup="dialog" aria-expanded={open} className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded bg-ink px-4 text-bg2" data-testid="slip-bar-open">
         <span className="text-base font-bold">
           Slip · {n} {n === 1 ? "leg" : "legs"}
@@ -348,7 +348,7 @@ function Workspace() {
         <aside className="hidden overflow-y-auto border-r border-line bg-bg2 px-4 py-4 xl:block" aria-label="Games and books" data-testid="pp-left">
           {left}
         </aside>
-        <main id="main" tabIndex={-1} className="min-w-0 px-[var(--gutter)] pb-28 pt-4 focus:outline-none xl:overflow-y-auto xl:px-6 xl:pb-8" data-testid="pp-main">
+        <main id="main" tabIndex={-1} className="min-w-0 px-[var(--gutter)] pb-[calc(var(--tabbar-total)+6rem)] pt-4 focus:outline-none xl:overflow-y-auto xl:px-6 xl:pb-8" data-testid="pp-main">
           <div className="flex items-end gap-4 border-b border-line">
             <Tabs items={VIEWS.map((v) => ({ id: v.id, label: v.label }))} value={view} onChange={(v) => setView(v === "markets" ? null : v)} label="Workspace" scroll size="sm" tight idBase="pp-view" className="min-w-0 flex-1 border-b-0" />
             <DLink href="/builder" className="link mb-2.5 hidden shrink-0 text-sm md:inline-flex lg:hidden">

@@ -71,6 +71,12 @@ try {
 }
 const SIDEBAR = NAVDATA.groups.flatMap((g) => g.items);
 const DESTINATIONS = [...SIDEBAR, ...NAVDATA.extra];
+// Project Pocket (D-047, owner decision 2026-12-08): the phone tab bar is Home, Games, Builder, JARVIS, More.
+// This supersedes the 2026-11-27 instruction for the phone tabs only; the desktop sidebar is still compared with main.
+const POCKET_TABS = [{ label: "Home", href: "/" }, { label: "Games", href: "/games" }, { label: "Builder", href: "/parlay-builder" }, { label: "JARVIS", href: "/jarvis" }];
+const POCKET_TAB_HREFS = new Set(POCKET_TABS.map((t) => t.href));
+// The More sheet lists every destination that is not itself a tab.
+const MORE_DESTINATIONS = DESTINATIONS.filter((d) => !POCKET_TAB_HREFS.has(d.href));
 const VIEWPORTS = [[1920, 1080], [1440, 900], [1280, 800], [1024, 768], [768, 1024], [430, 932], [390, 844]];
 
 let passed = 0;
@@ -775,20 +781,21 @@ async function runViewport(browser, label, viewport) {
     check(`[nav] main's nav.ts could be read from git: 4 groups (11, 6, 5, 5), 9 extra pages, 4 phone tabs`, MAIN !== null && MAIN.groups.map((g) => g.items.length).join(",") === "11,6,5,5" && MAIN.extra.length === 9 && MAIN.mobile.length === 4, MAIN ? `${MAIN.groups.map((g) => g.items.length).join(",")} / ${MAIN.extra.length} / ${MAIN.mobile.length}` : "git show main:apps/web/lib/nav.ts failed");
     if (MAIN) {
       check(`[nav] the navigation list is identical to main: same group titles, order, labels and hrefs`, flat(NAVDATA.groups) === flat(MAIN.groups), flat(NAVDATA.groups).slice(0, 200));
-      check(`[nav] the extra pages and the phone tabs are identical to main`, flat([{ title: "x", items: NAVDATA.extra }]) === flat([{ title: "x", items: MAIN.extra }]) && flat([{ title: "m", items: NAVDATA.mobile }]) === flat([{ title: "m", items: MAIN.mobile }]));
+      check(`[nav] the extra pages are identical to main; the phone tabs are the Project Pocket tabs`, flat([{ title: "x", items: NAVDATA.extra }]) === flat([{ title: "x", items: MAIN.extra }]) && flat([{ title: "m", items: NAVDATA.mobile }]) === flat([{ title: "m", items: POCKET_TABS }]));
     }
   }
   if (isMobile) {
     const nav = (await page.locator('[data-testid="bottom-nav"]').innerText()).replace(/\s+/g, " ").trim();
-    check(`[${label}] bottom nav is Home | Games | Props | Parlays | More`, nav === "Home Games Props Parlays More", nav);
-    if (MAIN) check(`[${label}] bottom nav tabs point where main's did`, (await page.locator('[data-testid="bottom-nav"] a').evaluateAll((a) => a.map((e) => `${e.innerText.trim()} -> ${new URL(e.href).pathname}`).join(" | "))) === MAIN.mobile.map((m) => `${m.label} -> ${m.href}`).join(" | "));
+    check(`[${label}] bottom nav is Home | Games | Builder | JARVIS | More`, nav === "Home Games Builder JARVIS More", nav);
+    check(`[${label}] bottom nav tabs point at the Pocket destinations`, (await page.locator('[data-testid="bottom-nav"] a').evaluateAll((a) => a.map((e) => `${e.innerText.trim()} -> ${new URL(e.href).pathname}`).join(" | "))) === POCKET_TABS.map((m) => `${m.label} -> ${m.href}`).join(" | "));
     const small = await page.evaluate(() => [...document.querySelectorAll('[data-testid="bottom-nav"] a, [data-testid="bottom-nav"] button')].filter((e) => e.getBoundingClientRect().height < 44).length);
     check(`[${label}] bottom nav targets are at least 44px`, small === 0, `${small} too small`);
     await page.click('[data-testid="more-button"]');
     await page.waitForSelector('[role="dialog"]');
     const sheet = await page.locator('[role="dialog"] [data-nav-group]').evaluateAll((gs) => gs.map((g) => ({ title: g.getAttribute("data-nav-group"), items: [...g.querySelectorAll("a[data-nav-href]")].map((e) => ({ label: e.innerText.trim(), href: e.getAttribute("data-nav-href") })) })));
-    const want = MAIN ? [...MAIN.groups, { title: "Also", items: MAIN.extra }] : [];
-    check(`[${label}] More sheet lists main's four groups and "Also" with the same entries in the same order`, MAIN !== null && flat(sheet) === flat(want) && (await page.locator('[role="dialog"] a').count()) >= 36, flat(sheet).slice(0, 200));
+    const listed = sheet.flatMap((g) => g.items);
+    const wantMore = MORE_DESTINATIONS.map((d) => `${d.label} -> ${d.href}`).sort().join(" | ");
+    check(`[${label}] More sheet lists every destination that is not a tab exactly once, with the menu's own labels (${MORE_DESTINATIONS.length})`, listed.length === MORE_DESTINATIONS.length && listed.map((d) => `${d.label} -> ${d.href}`).sort().join(" | ") === wantMore && sheet.every((g) => g.title && g.items.length > 0), flat(sheet).slice(0, 200));
     const smallRows = await page.locator('[role="dialog"] a[data-nav-href]').evaluateAll((a) => a.filter((e) => e.getBoundingClientRect().height < 44).length);
     check(`[${label}] More sheet rows are at least 44px tall`, smallRows === 0, `${smallRows} too small`);
     const inside = await page.evaluate(() => document.querySelector('[role="dialog"]')?.contains(document.activeElement));
@@ -801,7 +808,7 @@ async function runViewport(browser, label, viewport) {
     check(`[${label}] More sheet: Escape closes it and focus returns to More`, (await page.locator('[role="dialog"]').count()) === 0 && (await page.evaluate(() => document.activeElement?.getAttribute("data-testid"))) === "more-button");
     let reached = 0;
     const failed = [];
-    for (const d of DESTINATIONS) {
+    for (const d of MORE_DESTINATIONS) {
       await page.click('[data-testid="more-button"]');
       await page.locator(`[data-testid="more-sheet"] a[data-nav-href="${d.href}"]`).click();
       const ok = await page.waitForFunction((h) => location.pathname === h, d.href, { timeout: 10000 }).then(() => true).catch(() => false);
@@ -809,7 +816,7 @@ async function runViewport(browser, label, viewport) {
       if (ok && (await page.locator('[data-testid="more-sheet"]').count()) === 0 && (await page.locator("main h1").count()) > 0) reached++;
       else failed.push(d.href);
     }
-    check(`[${label}] all ${DESTINATIONS.length} entries (27 sidebar + 9 extra) open when tapped in the More sheet`, DESTINATIONS.length === 36 && reached === 36, `reached ${reached}; failed: ${failed.join(", ")}`);
+    check(`[${label}] all ${MORE_DESTINATIONS.length} More entries (36 destinations less the 3 that are tabs) open when tapped in the More sheet`, DESTINATIONS.length === 36 && MORE_DESTINATIONS.length === 33 && reached === 33, `reached ${reached}; failed: ${failed.join(", ")}`);
     await page.goto(`${BASE}/kalshi-intelligence`);
     await settle(page);
     check(`[${label}] a page outside the four tabs marks More as current`, await page.locator('[data-testid="more-button"]').evaluate((e) => /font-bold/.test(e.className)));
@@ -1872,8 +1879,9 @@ async function parlayFlow(page, label, errors, shot) {
   await page.goto(`${BASE}/`);
   await settle(page);
   await page.evaluate(() => { try { localStorage.removeItem("gizer.parlay.slip.v1"); localStorage.removeItem("gizer.parlay.books.v1"); } catch { /* ignore */ } });
-  const btn = page.locator(`${P("topbar")} ${P("parlay-builder-button")}`);
-  check(`[${label}] parlay: the top bar has a visible Parlay Builder button next to Ask JARVIS`, (await btn.isVisible()) && (await btn.getAttribute("href"))?.startsWith("/parlay-builder") === true && (await page.locator(`${P("topbar")} ${P("jarvis-launcher")}:visible`).count()) === 1);
+  // Phones and tablets reach the builder from the Builder tab (Project Pocket); the top-bar button is desktop only.
+  const btn = isMobile ? page.locator(`${P("bottom-nav")} a[data-tab="builder"]`) : page.locator(`${P("topbar")} ${P("parlay-builder-button")}`);
+  check(`[${label}] parlay: ${isMobile ? "the Builder tab opens the Parlay Builder and the top bar keeps Ask JARVIS" : "the top bar has a visible Parlay Builder button next to Ask JARVIS"}`, (await btn.isVisible()) && (await btn.getAttribute("href"))?.startsWith("/parlay-builder") === true && (await page.locator(`${P("topbar")} ${P("jarvis-launcher")}:visible`).count()) === 1);
   const sideBefore = isMobile ? null : await page.locator(`${P("sidebar")} nav a`).evaluateAll((a) => a.map((e) => `${e.innerText.trim()}>${new URL(e.href).pathname}`).join("|"));
   await btn.click();
   await page.waitForURL((u) => u.pathname === "/parlay-builder", { timeout: 15000 }).catch(() => {});
@@ -2090,7 +2098,7 @@ async function parlayFlow(page, label, errors, shot) {
     const sideAfter = await page.locator(`${P("sidebar")} nav a`).evaluateAll((a) => a.map((e) => `${e.innerText.trim()}>${new URL(e.href).pathname}`).join("|"));
     check(`[desktop] parlay: back link returns to the app and the sidebar is unchanged (27 entries, no Parlay Builder entry)`, sideAfter === sideBefore && (await page.locator(`${P("sidebar")} nav a`).count()) === 27 && !/parlay-builder/.test(sideAfter));
   } else {
-    check(`[mobile] parlay: back link returns to the app; the bottom navigation is unchanged`, new URL(page.url()).pathname === "/" && (await page.locator(P("bottom-nav")).innerText()).replace(/\s+/g, " ").trim() === "Home Games Props Parlays More");
+    check(`[mobile] parlay: back link returns to the app; the bottom navigation is unchanged`, new URL(page.url()).pathname === "/" && (await page.locator(P("bottom-nav")).innerText()).replace(/\s+/g, " ").trim() === "Home Games Builder JARVIS More");
   }
   await page.evaluate(() => { try { localStorage.removeItem("gizer.parlay.slip.v1"); } catch { /* ignore */ } });
   check(`[${label}] parlay flows raised no page/console errors`, errors.length === before, errors.slice(before).join(" | "));

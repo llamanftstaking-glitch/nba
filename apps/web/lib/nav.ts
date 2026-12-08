@@ -105,8 +105,8 @@ export const EXTRA_PAGES: NavItem[] = [
 export const MOBILE_NAV: NavItem[] = [
   { href: "/", label: "Home", icon: Home },
   { href: "/games", label: "Games", icon: CalendarDays },
-  { href: "/player-props", label: "Props", icon: Target },
-  { href: "/parlays", label: "Parlays", icon: Layers },
+  { href: "/parlay-builder", label: "Builder", icon: Layers },
+  { href: "/jarvis", label: "JARVIS", icon: JarvisMark },
 ];
 
 /** Group title used by the phone menu for the pages that are not in the sidebar (as on main). */

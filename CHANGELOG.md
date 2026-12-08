@@ -1,5 +1,26 @@
 # Changelog
 
+## Project Pocket milestone 1 — IN PROGRESS on `feature/project-pocket` (phone shell; NOT released, D-047)
+* Phone and tablet tab bar is now Home, Games, Builder (`/parlay-builder`), JARVIS, More
+  (`components/shell/bottom-nav.tsx`). A tab stays lit anywhere inside its section (`lib/pocket-nav.ts`). The Games
+  tab shows the live dot while a game is in progress. The desktop sidebar is unchanged.
+* More is a one-column sheet of every page that is not a tab (33), grouped Research, Games, Player Intelligence,
+  Knowledge, Market Watch, Performance, System, 48px rows. No URL added, removed or renamed.
+* The top bar is sticky at every width. On a phone the date control shows only on pages that read the slate date and
+  the scoreboard strip only on Home, Today's Games and the live pages.
+* The Parlay Builder carries the tab bar; its slip bar and the Research Builder drawer sit above it
+  (`--tabbar-total`). The tab bar steps aside while the on-screen keyboard is up.
+* JARVIS fills the space between the top bar and the tab bar (the 560px minimum height that pushed the composer under
+  the bar is gone).
+* Fixed at 320px wide, found in WebKit: the JARVIS page, the JARVIS composer row, the scoreboard strip's day buttons,
+  the Live Games day buttons and the player page status line each pushed the page wider than the screen.
+* New: `apps/web/e2e/mobile-audit.mjs` (rendered phone metrics and screenshots), `docs/mobile/` (audit, phone design
+  system, test report), "Mobile-first acceptance" in `CLAUDE.md`.
+* Documentation corrections: `HANDOFF.md` diagnostic commands used a service named `db` (it is `postgres`);
+  `DEPLOYMENT.md` still said NOT DEPLOYED.
+* Not in this milestone: JARVIS keyboard and composer behaviour, Home and Top Picks layout, the slip sheet, tables and
+  filters, service worker, measured Core Web Vitals (`docs/mobile/DESIGN-SYSTEM.md` section 7).
+
 ## 0.11.0 — IN PROGRESS (ticket builder, Fetch FanDuel for all games; backend only, NOT released)
 * `POST /parlay/ticket/build` (signed-in, READ ONLY transaction): builds a research ticket from the latest edition's
   evaluated player selections with the owner's rules: minimum model estimate, one leg per player, legs per game
