@@ -1,6 +1,6 @@
 # Changelog
 
-## Project Pocket — phone experience (D-047). On `main`, NOT released to production
+## Project Pocket — phone experience (D-047). DEPLOYED 2026-12-08 (`a89580c`)
 Tested against the e2e mock in Chromium and WebKit emulation: smoke 3942 passed, 0 failed. Not verified on a physical
 phone or against the real backend. Details, numbers and what is still open: `docs/mobile/TEST-REPORT.md`.
 * **Navigation.** Phone and tablet tab bar is Home, Games, Builder (`/parlay-builder`), JARVIS, More

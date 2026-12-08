@@ -1,6 +1,6 @@
 # Project state
 
-_Last updated: 2026-12-08. `main` = 0.11.0 backend IN PROGRESS + Project Pocket (phone experience, tested, not released). Production is 0.10.2. Handoff: `docs/operations/HANDOFF.md`._
+_Last updated: 2026-12-08. Production = `a89580c`: 0.10.2 + the 0.11.0 backend (no screens yet) + Project Pocket (phone experience). Handoff: `docs/operations/HANDOFF.md`._
 
 ## Status
 | Area | Status |
@@ -92,13 +92,16 @@ injury report), `POST /parlay/odds-api/refresh-all` (owner, credit pre-check, qu
 stale injury report on production (cause NOT VERIFIED). Open owner decision: automatic FanDuel fetching within the
 500-credit free tier. Work continues on the owner's Mac: `docs/operations/HANDOFF.md`.
 
-## 2026-12-08: Project Pocket (phone experience), D-047: on `main`, NOT released
+## 2026-12-08: Project Pocket (phone experience), D-047: DEPLOYED
 IMPLEMENTED and TESTED against the e2e mock in Chromium and WebKit emulation (smoke 3942 passed, 0 failed; no page
 overflow from 320 to 768px; lab LCP and CLS inside target on the six pages measured). What changed, the numbers and
 the list of what is not built yet: `docs/mobile/TEST-REPORT.md`; the audit that motivated it:
 `docs/mobile/MOBILE-UX-AUDIT.md`. NOT VERIFIED on a physical phone, against the real backend, or on Server M.
-NOT promoted to `production`: `main` also carries the unfinished 0.11.0 ticket-builder backend, and promotion waits
-for the owner (see the audit's open decisions).
+DEPLOYED 2026-12-08 on the owner's instruction ("ship it"): `production` = `a89580c`, all four GitHub checks green.
+Verified from outside about six minutes after the push: a new build id, `/api/v1/health/ready` ready (database,
+worker, scheduler, live), `/sw.js` and `/offline.html` served, manifest `start_url` `/`. Signed-in screens on the
+server were NOT inspected by the build session. The same release carries the 0.11.0 ticket-builder backend (no
+screens for it yet; the audit's finding that it admits risk-rejected selections is still an open owner decision).
 
 ## 2026-12-08: project audit
 Security, backend, infrastructure and frontend audits were run on `main` at `d264a7c`. The reports are held outside
