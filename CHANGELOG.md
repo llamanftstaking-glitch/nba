@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.11.0 — IN PROGRESS (ticket builder, Fetch FanDuel for all games; backend only, NOT released)
+* `POST /parlay/ticket/build` (signed-in, READ ONLY transaction): builds a research ticket from the latest edition's
+  evaluated player selections with the owner's rules: minimum model estimate, one leg per player, legs per game
+  (spread across games), games not started, nobody on the injury report, no thin legs, no leg priced beyond -1000,
+  usage and projected-minutes minimums (each can be switched off), and no under on points-type statistics for a player
+  whose key teammate (25+ minutes, last appearance within 10 days) is out. Optional source filter (FanDuel /
+  DraftKings / Kalshi), statistic filter, and ranking by value or by chance. Returns legs grouped by game, what was
+  excluded and why, the injury report age, and a joint estimate from the simulation engine for 2 to 6 legs. Abstains
+  when the injury report is stale. No combined price. Rules: `docs/research/TICKET-BUILDER.md` (D-046).
+* `POST /parlay/odds-api/refresh-all` (owner): one request per game still before tip-off; refuses before any credit is
+  spent when the month's remaining credits do not cover all of them; queues one `update` edition so the new lines get
+  model estimates. The single-game fetch now queues that edition too.
+* JARVIS: read-only tool `build_research_ticket`.
+* Tests: `tests/test_ticket_builder.py` (8). TESTED: backend 252 passed. Frontend NOT built. NOT VERIFIED against live FanDuel data.
+
 ## 0.10.2 — 2026-12-07 (injury report stale for five days; Player Props showed another line's probability)
 * Found by JARVIS on production: the newest injury snapshot was from 2026-12-02 17:40 ET, so every record of the
   2026-12-07 editions was `stale` (RULE 17) and nothing qualified. ESPN's report is reachable and the same code ingests it

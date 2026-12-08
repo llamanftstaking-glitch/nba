@@ -1,6 +1,6 @@
 # Project state
 
-_Last updated: 2026-12-07, 0.10.2 (injury freshness visibility and resilience; Player Props probability tied to its line)._
+_Last updated: 2026-12-08, 0.11.0 IN PROGRESS (ticket builder and fetch-all backend on `main`; production is 0.10.2). Handoff: `docs/operations/HANDOFF.md`._
 
 ## Status
 | Area | Status |
@@ -84,3 +84,10 @@ qualified. Root cause on Server M NOT VERIFIED (code ingests ESPN's report in a 
 with their error in warnings, data health and JARVIS, and one bad entry or over-long text can no longer drop a whole
 report. Player Props showed another threshold's probability beside the quoted line; fixed. TESTED: backend 244 passed.
 Next: read the agent-04 error on production (Agents page or JARVIS data health) and fix the cause if it is not one of these.
+
+## 2026-12-08: 0.11.0 ticket builder and fetch-all (IN PROGRESS, D-046)
+Backend IMPLEMENTED and TESTED (252 passed): `POST /parlay/ticket/build` (read-only, owner's rules, abstains on a stale
+injury report), `POST /parlay/odds-api/refresh-all` (owner, credit pre-check, queues an update edition), JARVIS
+`build_research_ticket`. Frontend NOT built; NOT VERIFIED on live FanDuel data; NOT released. BLOCKED for real use by the
+stale injury report on production (cause NOT VERIFIED). Open owner decision: automatic FanDuel fetching within the
+500-credit free tier. Work continues on the owner's Mac: `docs/operations/HANDOFF.md`.

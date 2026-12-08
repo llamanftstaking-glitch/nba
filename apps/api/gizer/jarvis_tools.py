@@ -13,7 +13,7 @@ from datetime import date as _date_cls
 from typing import Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from . import ai_budget
 from .db import (Combo, InjurySnapshot, JarvisBriefing, JarvisEvent, JarvisMemory, JarvisToolCall, ModelVersion, Player,
@@ -577,6 +577,28 @@ def t_run_process_check(a: ProcessCheckArg, ctx):
     return out
 
 
+class BuildTicketArg(Args):
+    date: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    legs: int = Field(4, ge=2, le=15, description="Number of legs wanted.")
+    min_prob: float = Field(0.8, ge=0.5, le=0.95, description="Minimum model estimate per leg, e.g. 0.8 for 80%.")
+    book: Literal["any", "Kalshi", "DraftKings", "FanDuel"] = Field("any", description="Only lines listed by this source.")
+    max_per_game: int = Field(1, ge=1, le=6)
+    stats: list[Literal["pts", "reb", "ast", "fg3m", "pra", "pr", "pa", "ra"]] | None = Field(None, max_length=8, description="Limit to these statistics.")
+    prefer: Literal["value", "chance"] = Field("value", description="value: largest gap between model estimate and the price's break-even first; chance: highest model estimate first.")
+    min_usage: float | None = Field(20, ge=0, le=45, description="Minimum last-10 usage %, or null to switch the rule off.")
+    min_minutes: float | None = Field(25, ge=0, le=42, description="Minimum projected minutes, or null to switch the rule off.")
+
+
+def t_build_ticket(a: BuildTicketArg, ctx):
+    from .api_parlay import TicketBody, build_ticket
+    with session_scope() as s:
+        s.execute(text("SET TRANSACTION READ ONLY"))
+        out = build_ticket(s, TicketBody(**a.model_dump()))
+    out["note"] = ("Read-only: legs are existing evaluated records chosen by the owner's written rules; no probability is "
+                   "computed or changed, nothing is saved, and no combined price exists. Report the legs exactly as listed.")
+    return out
+
+
 def t_owner_slip_summary(a: NoArgs, ctx):
     from .process import owner_slip_summary
     with session_scope() as s:
@@ -975,6 +997,7 @@ TOOLS: list[Tool] = [
     _t("compare_market_observations", "Comparing sources", "Per source for one game and player statistic (or spread/total/moneyline): latest listed lines, observation history, threshold changes, rules text and what is missing. No combined price.", CompareArg, t_compare_market_observations, "parlay"),
     _t("get_scanner_results", "Reading scanner results", "Latest stored run of one research scanner (master_leg, top_one, top_two, market_coverage, availability, validation) for a date, with the reason for each record or abstention and validation status.", ScannerArg, t_scanner_results, "parlay"),
     _t("evaluate_research_slip", "Evaluating the research slip", "Read-only evaluation of 1 to 6 legs (selection ids or market observation ids): which legs resolve to evaluated selections, shared dependencies, and a joint probability only when every leg has a validated model probability. Nothing is saved; combined price is always unavailable.", SlipArg, t_evaluate_research_slip, "parlay"),
+    _t("build_research_ticket", "Building a research ticket", "Read-only: choose legs for a research ticket from the latest edition's evaluated player selections using the owner's written rules (minimum model estimate, one leg per player, legs per game, games not started, nobody on the injury report, no thin legs, usage and minutes minimums, no under when a key teammate was ruled out recently), optionally only lines from one source such as FanDuel. Returns the legs grouped by game with line, source, price and model estimate, what was excluded and why, and a joint estimate from the simulation engine for 2 to 6 legs. Abstains when the injury report is stale.", BuildTicketArg, t_build_ticket, "parlay"),
     _t("run_process_check", "Running the owner's process check", "Read-only: the owner's written slip process (props: last-20 hit rate, home/away split, league rank, opponent defence, minutes, blowout risk, team momentum with key players, price floor for the slip size, Kalshi order book and fee, thin legs, news, lineup confirmation; slip: leg count, one leg per game, one player per slip, overlap with other slips; moneyline: streaks, mismatch, both-hot/coin-flip, model vs momentum, venue records, key players) for 1 to 12 legs by selection or market observation id. Every step is pass, flag, fail, not_available, not_supported or info with its numbers. Nothing is saved; no probability is computed or changed.", ProcessCheckArg, t_run_process_check, "parlay"),
     _t("get_owner_slip_summary", "Reading the owner's slip record", "The owner's own logged slips (placed elsewhere, not GIZER picks), settled from final box scores, in batches of 20 with slip and leg hit rates; says 'not enough slips yet' under 20. Never part of model performance statistics.", NoArgs, t_owner_slip_summary, "parlay"),
     _t("get_correlation_research", "Loading research lab", "Research lab: findings, experiments and estimated correlation pairs with sample sizes.", NoArgs, t_research_lab, "quant"),

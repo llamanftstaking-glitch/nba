@@ -8,6 +8,8 @@ Rules kept here, not only in documentation:
   never multiplied into one.
 * DraftKings lines without a side label are shown as unlabelled pairs, never as over/under.
 * Observations are polled by our server; nothing here is real-time.
+* The ticket builder (0.11.0, D-046) only selects among evaluated selections by the owner's written rules; it computes
+  no probability, writes nothing and abstains when the injury report is stale.
 """
 from __future__ import annotations
 
@@ -591,13 +593,256 @@ def parlay_slip_delete(slip_id: int, request: Request, p: Principal = Depends(re
 
 
 # ---------------------------------------------------------------- The Odds API: on demand only
+def _queue_update_edition(d: date_cls) -> bool:
+    """New quotes become model-evaluated selections only through an edition (the forecast of record). One `update`
+    edition per 10 minutes at most (same dedupe key as the availability watch)."""
+    from .jobs import enqueue
+    now = utcnow()
+    bucket = now.replace(minute=now.minute - now.minute % 10, second=0, microsecond=0)
+    return enqueue("edition", {"kind": "update", "date": d.isoformat()}, f"edition:update:{bucket:%Y%m%dT%H%M}")
+
+
 @api.post("/parlay/games/{game_id}/odds-api/refresh")
 def parlay_odds_api_refresh(game_id: str, request: Request, p: Principal = Depends(require_owner)):
     """Owner-triggered, one game, within the monthly free-tier credit cap. Never scheduled."""
     out = ingestion.fetch_oddsapi_game(game_id)
+    if out.get("available") and out.get("odds_rows_appended"):
+        with session_scope() as s:
+            g = s.get(Game, game_id)
+            gd = g.game_date if g else None
+        out["edition_queued"] = _queue_update_edition(gd) if gd else False
     audit(p.email, "odds_api_refresh", {"game_id": game_id, "available": out.get("available"),
                                         "reason": out.get("reason")}, client_ip(request))
     return out
+
+
+class RefreshAllBody(BaseModel):
+    date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+@api.post("/parlay/odds-api/refresh-all")
+def parlay_odds_api_refresh_all(body: RefreshAllBody, request: Request, p: Principal = Depends(require_owner)):
+    """Owner-triggered: every game of the date that has not started, one request each. Refuses before spending any
+    credit when the month's remaining credits do not cover all of them. Never scheduled."""
+    from .credentials import odds_api_configured
+    from .providers import PROP_MARKETS, OddsApiProvider
+    d = _date(body.date)
+    if not odds_api_configured():
+        return {"available": False, "reason": "The Odds API is not configured (no key).", "games": []}
+    now = utcnow()
+    with session_scope() as s:
+        v = View(s, d)
+        todo = [(g.id, v.game_label(g)) for g in v.games if g.status == "scheduled" and (g.tipoff_utc is None or g.tipoff_utc > now)]
+    per = len(PROP_MARKETS)
+    remaining = cfg.odds_api_monthly_quota - OddsApiProvider().month_usage()
+    if not todo:
+        return {"available": False, "reason": "No game on this date is still before tip-off.", "games": [],
+                "credits_remaining": remaining}
+    if remaining < per * len(todo):
+        return {"available": False, "games": [], "credits_remaining": remaining, "credits_needed": per * len(todo),
+                "reason": f"Monthly credit budget insufficient: {remaining} remaining, {per * len(todo)} needed "
+                          f"for {len(todo)} games. Fetch single games instead."}
+    games, rows = [], 0
+    for gid, label in todo:
+        r = ingestion.fetch_oddsapi_game(gid)
+        rows += int(r.get("odds_rows_appended") or 0)
+        games.append({"game_id": gid, "label": label, "available": bool(r.get("available")), "reason": r.get("reason"),
+                      "odds_rows_appended": r.get("odds_rows_appended"), "observations": r.get("observations")})
+    queued = _queue_update_edition(d) if rows else False
+    ok = sum(1 for g in games if g["available"])
+    audit(p.email, "odds_api_refresh_all", {"date": d.isoformat(), "games": len(games), "ok": ok}, client_ip(request))
+    return {"available": ok > 0, "reason": None if ok else "No game could be fetched (see each game).", "games": games,
+            "games_fetched": ok, "odds_rows_appended": rows, "credits_estimated": per * ok,
+            "credits_remaining": max(0, remaining - per * ok), "edition_queued": queued,
+            "note": ("New lines get a model estimate when the queued update edition is published (usually a few "
+                     "minutes). Fetched on demand; not real-time." if rows else
+                     "No new or changed quotes were stored.")}
+
+
+# ---------------------------------------------------------------- ticket builder (read-only)
+TICKET_STATS = ("pts", "reb", "ast", "fg3m", "pra", "pr", "pa", "ra")
+USAGE_GAIN_STATS = ("pts", "fg3m", "pra", "pr", "pa")   # unders on these are skipped when a key teammate is out
+TICKET_MIN_PRICE = -1000        # a leg priced beyond this adds almost nothing and many books will not take it
+KEY_PLAYER_MINUTES = 25.0       # an absent player who averaged this many minutes (last 10) changes teammates' roles
+KEY_PLAYER_RECENT_DAYS = 10     # ...and whose last appearance was within this many days
+HELD_BACK = ("stale", "insufficient_evidence", "invalidated")
+SIT_OUT = ("out", "doubtful", "questionable", "game_time_decision")
+
+
+class TicketBody(BaseModel):
+    date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    legs: int = Field(default=4, ge=2, le=15)
+    min_prob: float = Field(default=0.8, ge=0.5, le=0.95)
+    book: str = Field(default="any", pattern=r"^(any|Kalshi|DraftKings|FanDuel)$")
+    max_per_game: int = Field(default=1, ge=1, le=6)
+    stats: list[str] | None = Field(default=None, max_length=8)
+    prefer: str = Field(default="value", pattern=r"^(value|chance)$")
+    min_usage: float | None = Field(default=20, ge=0, le=45)
+    min_minutes: float | None = Field(default=25, ge=0, le=42)
+
+    @model_validator(mode="after")
+    def _stats(self):
+        if self.stats is not None and (not self.stats or any(x not in TICKET_STATS for x in self.stats)):
+            raise ValueError(f"stats must be chosen from {', '.join(TICKET_STATS)}")
+        return self
+
+
+def build_ticket(s, body: TicketBody) -> dict:
+    """Choose legs for a research ticket from the latest edition's evaluated selections, applying the owner's written
+    rules. Reads stored records only: it never computes a probability, calls a provider or writes anything. When the
+    injury report is stale it abstains (availability cannot be checked)."""
+    from .api import injury_refresh_status
+    from .db import PlayerBox
+    from .research import is_thin_leg
+    d = _date(body.date)
+    v = View(s, d)
+    now = utcnow()
+    stats = tuple(body.stats or TICKET_STATS)
+    rules = [f"Model estimate of at least {body.min_prob:.0%} for the exact line and book shown (latest edition)",
+             "One leg per player", f"At most {body.max_per_game} per game", "Only games that have not started",
+             "No player listed out, doubtful, questionable or day-to-day",
+             "No over on 1+ steals or 1+ threes (thin legs)",
+             f"No leg priced beyond {TICKET_MIN_PRICE}",
+             "No under on points, threes or points combinations for a player whose key teammate was ruled out recently"]
+    if body.min_usage is not None:
+        rules.append(f"Usage of at least {body.min_usage:g}% over the last 10 games")
+    if body.min_minutes is not None:
+        rules.append(f"At least {body.min_minutes:g} projected minutes")
+    base = {"date": d.isoformat(), "request": body.model_dump(), "rules": rules, "legs": [], "by_game": [],
+            "requested": body.legs, "found": 0, "short_by": body.legs, "excluded": {}, "key_players_out": [],
+            "joint": None, "combined_quote": None, "combined_quote_label": UNAVAILABLE,
+            "edition": edition_ref(v.latest) if v.latest else None,
+            "notes": ["Legs are evaluated research records, not betting advice; no outcome is certain.",
+                      "No combined price is shown: leg prices are never multiplied into one, and books price same-game "
+                      "legs together.", NOT_REALTIME]}
+    ir = injury_refresh_status(s)
+    base["injury_report"] = {"latest_snapshot_at": ir["latest_snapshot_at"], "age_hours": ir["age_hours"], "fresh": ir["fresh"]}
+    if v.latest is None:
+        return {**base, "available": False, "reason": "No research edition has been published for this date."}
+    if not ir["fresh"]:
+        return {**base, "available": False,
+                "reason": "The injury report is stale, so availability cannot be checked. No ticket is built until it refreshes."}
+    open_games = {g.id: g for g in v.games if g.status == "scheduled" and (g.tipoff_utc is None or g.tipoff_utc > now)}
+    if not open_games:
+        return {**base, "available": False, "reason": "Every game on this date has started or finished."}
+    inj = {i.player_id: i for i in ingestion.latest_injuries(s) if i.player_id}
+    team_ids = {t for g in open_games.values() for t in (g.home_team_id, g.away_team_id)}
+    out_ids = [pid for pid, i in inj.items() if ingestion.availability_class(i.status) == "out" and i.team_id in team_ids]
+    key_out: dict[int, list[str]] = {}
+    for pid in out_ids:
+        rows = s.execute(select(PlayerBox.minutes, PlayerBox.game_date).where(PlayerBox.player_id == pid, PlayerBox.minutes > 0)
+                         .order_by(PlayerBox.game_date.desc()).limit(10)).all()
+        mins = [r[0] for r in rows]
+        # Only a recent absence changes roles: after KEY_PLAYER_RECENT_DAYS the teammates' own recent games already
+        # reflect it, so it is neither a reason to skip an under nor a note on an over.
+        recent = bool(rows) and (d - rows[0][1]).days <= KEY_PLAYER_RECENT_DAYS
+        if recent and len(mins) >= 5 and sum(mins) / len(mins) >= KEY_PLAYER_MINUTES:
+            key_out.setdefault(inj[pid].team_id, []).append(inj[pid].player_name)
+    base["key_players_out"] = [{"team_abbr": v.teams[t].abbr if t in v.teams else None, "players": names}
+                               for t, names in key_out.items()]
+    excl: dict[str, int] = {}
+
+    def drop(why: str):
+        excl[why] = excl.get(why, 0) + 1
+
+    cands, book_seen = [], False
+    for x in v.selections():
+        if x.subject_type != "player" or x.game_id not in open_games or x.market.removeprefix("player_") not in stats:
+            continue
+        if body.book != "any" and x.book != body.book:
+            continue
+        book_seen = True
+        cls = "invalidated" if x.id in v.inv_sel else x.classification
+        m = v.models.get(x.model_version_id)
+        ctx = (x.evidence or {}).get("context") or {}
+        stat = x.market.removeprefix("player_")
+        if x.prob is None or m is None or m.status != "production":
+            drop("no validated model estimate")
+        elif cls in HELD_BACK:
+            drop(f"held back by the risk officer ({cls.replace('_', ' ')})")
+        elif x.prob < body.min_prob:
+            drop("model estimate below the minimum")
+        elif is_thin_leg(x):
+            drop("thin leg (1+ steals or 1+ threes)")
+        elif x.price_american is None or x.price_american < TICKET_MIN_PRICE:
+            drop(f"priced beyond {TICKET_MIN_PRICE}")
+        elif x.subject_id in inj and ingestion.availability_class(inj[x.subject_id].status) in SIT_OUT:
+            drop("player on the injury report")
+        elif x.side == "under" and stat in USAGE_GAIN_STATS and key_out.get(x.team_id):
+            drop("under on a player whose key teammate was ruled out recently")
+        elif body.min_usage is not None and (ctx.get("usage_l10") is None or (ctx.get("usage_n") or 0) < 5
+                                             or ctx["usage_l10"] < body.min_usage):
+            drop("usage below the minimum or not measured")
+        elif body.min_minutes is not None and (ctx.get("proj_min") is None or ctx["proj_min"] < body.min_minutes):
+            drop("projected minutes below the minimum")
+        else:
+            cands.append(x)
+    base["excluded"] = dict(sorted(excl.items(), key=lambda kv: -kv[1]))
+    if not book_seen:
+        why = (f"The latest edition has no evaluated {body.book} lines for games that have not started. Fetch "
+               f"{body.book} prices, then wait for the update edition." if body.book != "any"
+               else "The latest edition has no evaluated player lines for games that have not started.")
+        return {**base, "available": False, "reason": why}
+
+    def rank(x):
+        edge = (x.prob - x.breakeven) if x.breakeven is not None else -1.0
+        return (-(x.prob), -edge) if body.prefer == "chance" else (edge < 0, -edge, -x.prob)
+
+    per_game: dict[str, list] = {}
+    best_by_player: dict[int, Selection] = {}
+    for x in sorted(cands, key=rank):
+        best_by_player.setdefault(x.subject_id, x)          # one leg per player: the best-ranked one
+    for x in sorted(best_by_player.values(), key=rank):
+        per_game.setdefault(x.game_id, []).append(x)
+    order = [g.id for g in v.games if g.id in per_game]
+    chosen: list[Selection] = []
+    for rnd in range(body.max_per_game):                    # round-robin so the ticket spreads across games
+        for gid in order:
+            if len(chosen) < body.legs and rnd < len(per_game[gid]):
+                chosen.append(per_game[gid][rnd])
+    chosen.sort(key=lambda x: (order.index(x.game_id), -x.prob))
+    legs = []
+    for i, x in enumerate(chosen, 1):
+        ctx = (x.evidence or {}).get("context") or {}
+        t = v.teams.get(x.team_id)
+        helped = [n for n in key_out.get(x.team_id, [])] if x.side == "over" else []
+        legs.append({"leg": i, "selection_id": x.id, "game_id": x.game_id, "game_label": v.game_label(open_games[x.game_id]),
+                     "tipoff_utc": open_games[x.game_id].tipoff_utc, "player_id": x.subject_id, "player_name": x.subject_name,
+                     "team_abbr": t.abbr if t else None, "headshot_url": v.headshot(x.subject_id),
+                     "market": x.market, "stat": x.market.removeprefix("player_"), "side": x.side, "line": x.line,
+                     "book": x.book, "price_american": x.price_american, "prob": x.prob, "prob_low": x.prob_low,
+                     "prob_high": x.prob_high, "breakeven": x.breakeven, "projection": x.projection,
+                     "classification": x.classification, "usage_l10": ctx.get("usage_l10"), "proj_min": ctx.get("proj_min"),
+                     "main_line": bool((x.evidence or {}).get("main_line")),
+                     "note": f"Teammate recently ruled out: {', '.join(helped)}" if helped else None})
+    by_game = [{"game_id": gid, "game_label": v.game_label(open_games[gid]), "tipoff_utc": open_games[gid].tipoff_utc,
+                "legs": [leg["leg"] for leg in legs if leg["game_id"] == gid]} for gid in order
+               if any(leg["game_id"] == gid for leg in legs)]
+    joint = None
+    if 2 <= len(chosen) <= 6:
+        ev = builder_evaluate(BuilderBody(selection_ids=[x.id for x in chosen]))
+        if ev.get("reliable") and ev.get("joint_prob") is not None:
+            joint = {"available": True, "joint_prob": ev["joint_prob"], "joint_low": ev["joint_low"],
+                     "joint_high": ev["joint_high"], "independent_prob": ev["independent_prob"], "reason": None}
+        else:
+            joint = {"available": False, "reason": "The dependency model does not apply reliably to these legs."}
+    elif len(chosen) > 6:
+        joint = {"available": False, "reason": "The simulation engine evaluates up to 6 legs; no joint estimate for a longer ticket."}
+    reason = None
+    if len(chosen) < body.legs:
+        reason = (f"Only {len(chosen)} of {body.legs} legs meet every rule. Lower the minimum chance, allow more legs "
+                  "per game, or relax the usage or minutes rule." if chosen else
+                  "No leg meets every rule. See what was excluded and why.")
+    return {**base, "available": bool(chosen), "reason": reason, "legs": legs, "by_game": by_game, "found": len(chosen),
+            "short_by": body.legs - len(chosen), "joint": joint}
+
+
+@api.post("/parlay/ticket/build")
+def parlay_ticket_build(body: TicketBody, p: Principal = Depends(current_user)):
+    """Read-only (POST only because it takes a body): writes nothing, calls no provider."""
+    with session_scope() as s:
+        s.execute(text("SET TRANSACTION READ ONLY"))
+        return build_ticket(s, body)
 
 
 # ---------------------------------------------------------------- scanners

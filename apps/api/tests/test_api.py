@@ -282,8 +282,10 @@ def test_no_real_money_surface(app):
                         "/api/v1/paper/tickets",
                         # Parlay Pro (D-042): on-demand Odds API fetch for one game (owner, credit-capped), read-only slip
                         # evaluation, and the owner's saved research slips (no paper ticket, no money).
-                        "/api/v1/parlay/games/{game_id}/odds-api/refresh", "/api/v1/parlay/slip/evaluate",
+                        "/api/v1/parlay/games/{game_id}/odds-api/refresh", "/api/v1/parlay/odds-api/refresh-all", "/api/v1/parlay/slip/evaluate",
                         "/api/v1/parlay/slips", "/api/v1/parlay/slips/{slip_id}/delete",
+                        # ticket builder (D-046): read-only, POST only because it takes a body; fetch-all above is owner-only
+                        "/api/v1/parlay/ticket/build",
                         "/api/v1/player-props/manual",
                         "/api/v1/player-props/manual/{entry_id}/withdraw",
                         # read-only process check (POST only because it takes a body; READ ONLY transaction)
