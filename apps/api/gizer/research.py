@@ -18,7 +18,7 @@ from . import modeling as M
 from .config import ET, get_settings
 from .db import (Combo, Edition, Game, ModelEvaluation, OddsSnapshot, PaperTicket, Player, PlayerBox,
                  Prediction, ProviderCall, ResearchEvent, Selection, Team, session_scope, utcnow)
-from .ingestion import latest_injuries
+from .ingestion import NOT_SUBMITTED, latest_injuries
 from .simulation import joint_probability, seed_for
 
 QUALIFIED = ("high_confidence", "standard")
@@ -98,6 +98,8 @@ class SlateContext:
         self.injuries = latest_injuries(s, self.now)
         self.injury_at = max((i.ingested_at for i in self.injuries), default=None)
         self.inj_by_player = {i.player_id: i for i in self.injuries if i.player_id}
+        # Teams the official report shows as "NOT YET SUBMITTED": nothing is known about their players yet (D-048).
+        self.report_pending_teams = {i.team_id for i in self.injuries if i.status == NOT_SUBMITTED and i.team_id}
         self.inj_by_team: dict[int, list] = {}
         for i in self.injuries:
             self.inj_by_team.setdefault(i.team_id, []).append(i)
@@ -214,6 +216,16 @@ def guard(ctx: SlateContext, c: dict) -> dict:
         reasons.append("No fresh injury report snapshot; availability cannot be confirmed (RULE 17)."); hard = True
     comp("Data freshness", fresh, 20, f"box scores through {ctx.last_box_date}; injuries at "
          f"{ctx.injury_at.isoformat(timespec='minutes') if ctx.injury_at else 'never'}")
+    # A team that has not submitted its injury report has published nothing: its players are not "available", they
+    # are unknown. A player line needs its own team's report; a game line needs both teams' (D-048).
+    pending = getattr(ctx, "report_pending_teams", None)
+    if pending:
+        g = c.get("game")
+        involved = {c.get("team_id")} if c.get("subject_type") == "player" else (
+            {g.home_team_id, g.away_team_id} if g is not None else {c.get("team_id")})
+        if involved & pending:
+            reasons.append("The team's injury report has not been submitted yet; availability cannot be confirmed (RULE 17).")
+            hard = True
 
     n = c.get("sample_size") or 0
     min_n = P["min_player_games"] if c["subject_type"] == "player" else P["min_team_games"]

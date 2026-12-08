@@ -108,3 +108,11 @@ Security, backend, infrastructure and frontend audits were run on `main` at `d26
 this repository while it is public (the security report describes the server). Backend suite re-run: 252 passed.
 Production injury outage: cause still NOT VERIFIED (no server access in the audit session).
 
+## 2026-12-08: production outage cause found; injury source replaced (D-048)
+Cause VERIFIED on Server M: ESPN's CDN refuses the server's address on `site.api.espn.com` (HTTP 403 since 2026-12-02
+12:40 ET; 200 from elsewhere). Effects: no injury snapshot (every record held back), and from 2026-12-08 no schedule
+rows either (the games table ends at 2026-12-07), so nothing can be researched for today.
+Injuries: the NBA's official report is now the primary source (IMPLEMENTED, TESTED, backend 262 passed; checked once
+against the live report). **Schedule, live scores and game summaries are still BLOCKED** and need an owner decision
+(DATA-SOURCES.md, "ESPN access from Server M").
+

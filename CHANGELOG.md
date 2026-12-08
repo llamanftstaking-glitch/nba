@@ -1,5 +1,19 @@
 # Changelog
 
+## Official NBA injury report (D-048)
+* Production outage found: since 2026-12-02 12:40 ET ESPN's CDN has refused every request from Server M to
+  `site.api.espn.com` (HTTP 403, Access Denied; the same requests succeed from other addresses). No injury snapshot
+  could be saved, so the guard held back every record. The same host serves the schedule, live scores and game
+  summaries: those are still refused and are an open owner decision.
+* New `gizer/nba_injury.py`: reads the NBA's official injury report PDF (public, reachable from Server M) and is now
+  the first injury source; ESPN is the fallback. A refresh costs one or two requests.
+* A team shown as "NOT YET SUBMITTED" is recorded as such and its players and games are held back; it is never read as
+  "everyone available". `Available` is recognised. A change of source, or a team present on only one report, is not
+  reported as a status change.
+* The API image installs `poppler-utils`. Tests: `tests/test_nba_injury.py` (a real saved report), one pipeline test.
+  Backend suite 262 passed. Checked once against the live report (2026-12-08 1:30 PM ET: 16 entries, three teams, all
+  team names matched).
+
 ## Project Pocket — phone experience (D-047). DEPLOYED 2026-12-08 (`a89580c`)
 Tested against the e2e mock in Chromium and WebKit emulation: smoke 3942 passed, 0 failed. Not verified on a physical
 phone or against the real backend. Details, numbers and what is still open: `docs/mobile/TEST-REPORT.md`.

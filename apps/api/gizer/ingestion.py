@@ -1,6 +1,7 @@
 """Ingestion: normalise provider records into the warehouse. Idempotent; snapshots are append-only."""
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
@@ -180,32 +181,73 @@ def _clip(v: str | None, n: int) -> str | None:
     return v if v is None or len(v) <= n else v[: n - 1] + "\u2026"
 
 
-def ingest_injuries(provider: EspnProvider | None = None) -> dict:
+def _injury_records(provider=None) -> tuple[list, list[str], str | None]:
+    """(records, skipped entries, note). With no provider given, the NBA's official report is read first and ESPN's
+    league injury page only when the official report cannot be read (D-048). One source per batch, never a mix."""
+    if provider is not None:
+        return provider.injuries(), list(getattr(provider, "last_skipped", []) or []), None
+    from .nba_injury import NbaInjuryReportProvider
+    errors: list[str] = []
+    disabled: list[str] = []
+    for make in (NbaInjuryReportProvider, EspnProvider):
+        p = make()
+        try:
+            recs = p.injuries()
+        except ProviderDisabled as e:
+            disabled.append(str(e))     # switched off by configuration: not a failure worth a note
+            continue
+        except ProviderError as e:
+            errors.append(str(e))
+            continue
+        note = f"Fell back to {p.name}: {errors[0]}" if errors else None
+        return recs, list(getattr(p, "last_skipped", []) or []), note
+    raise ProviderError("No injury source answered. " + " | ".join(errors + disabled))
+
+
+def _team_ids_by_name(s) -> dict[str, int]:
+    return {re.sub(r"[^a-z]", "", t.name.lower()): t.id for t in s.scalars(select(Team))}
+
+
+def ingest_injuries(provider=None) -> dict:
     """Snapshot the published injury report. Text longer than a column is shortened (marked with an ellipsis) rather
     than letting one long entry abort the whole batch; the full comment is kept (unbounded column)."""
-    p = provider or EspnProvider()
-    recs = p.injuries()
-    skipped = list(getattr(p, "last_skipped", []) or [])
+    recs, skipped, note = _injury_records(provider)
     batch = uuid.uuid4().hex
-    unmatched = 0
+    unmatched = pending_teams = 0
     with session_scope() as s:
+        by_name = _team_ids_by_name(s) if any(r.team_id is None and r.team_name for r in recs) else {}
         for r in recs:
-            pid = match_player(s, r.player_name, [r.team_id])
+            team_id = r.team_id if r.team_id is not None else by_name.get(re.sub(r"[^a-z]", "", (r.team_name or "").lower()))
+            if r.status == NOT_SUBMITTED:
+                # The team has published nothing yet. Kept as its own row so research can hold that team's players
+                # back; it is never read as "nobody is hurt".
+                pending_teams += 1
+                s.add(InjurySnapshot(batch_id=batch, player_id=None, player_name=_clip(r.player_name, 96), team_id=team_id,
+                                     status=NOT_SUBMITTED, detail=None, comment=None, source_published_at=r.source_published_at,
+                                     provider=_clip(r.provider, 24), source_id=_clip(r.source_id, 40), quality="pending"))
+                continue
+            pid = match_player(s, r.player_name, [team_id])
             if pid is None:
                 unmatched += 1
             elif r.position:
                 pl = s.get(Player, pid)
                 if pl and not pl.position:
                     pl.position = _clip(r.position, 8)
-            s.add(InjurySnapshot(batch_id=batch, player_id=pid, player_name=_clip(r.player_name, 96), team_id=r.team_id,
+            s.add(InjurySnapshot(batch_id=batch, player_id=pid, player_name=_clip(r.player_name, 96), team_id=team_id,
                                  status=_clip(r.status, 32), detail=_clip(r.detail, 160), comment=r.comment,
                                  source_published_at=r.source_published_at, provider=_clip(r.provider, 24),
                                  source_id=_clip(r.source_id, 40), quality="ok" if pid else "unmatched"))
     changes = detect_availability_changes(batch)
-    return {"batch_id": batch, "rows": len(recs), "unmatched_players": unmatched, "skipped_entries": len(skipped),
-            "skipped_examples": skipped[:3], "changes": len(changes),
-            "material_changes": sum(1 for c in changes if c["material"])}
+    out = {"batch_id": batch, "rows": len(recs), "unmatched_players": unmatched, "skipped_entries": len(skipped),
+           "skipped_examples": skipped[:3], "changes": len(changes),
+           "material_changes": sum(1 for c in changes if c["material"]),
+           "source": recs[0].provider if recs else None, "teams_not_submitted": pending_teams}
+    if note:
+        out["note"] = note
+    return out
 
+
+NOT_SUBMITTED = "Not Yet Submitted"   # the official report's own words for a team that has published nothing
 
 AVAILABILITY_CLASSES = ("available", "probable", "questionable", "doubtful", "out", "game_time_decision", "unknown")
 
@@ -215,6 +257,10 @@ def availability_class(status: str | None) -> str:
     if status is None:
         return "available"  # not listed on the report
     s = status.lower()
+    if s == "available":
+        return "available"  # the official report lists a cleared player as Available
+    if s == NOT_SUBMITTED.lower():
+        return "unknown"    # the team has published nothing: not available, not out, unknown
     if any(w in s for w in ("out", "suspension", "injured reserve")):
         return "out"
     if "doubt" in s:
@@ -241,7 +287,31 @@ def detect_availability_changes(batch_id: str, today: date | None = None) -> lis
         prev_batch = s.scalar(select(InjurySnapshot.batch_id).where(InjurySnapshot.id < first_id).order_by(InjurySnapshot.id.desc()).limit(1))
         if prev_batch is None:
             return out  # nothing to compare with: the first report is not a "change"
-        prev = {(i.player_id or i.player_name): i for i in s.scalars(select(InjurySnapshot).where(InjurySnapshot.batch_id == prev_batch))}
+        prev_rows = list(s.scalars(select(InjurySnapshot).where(InjurySnapshot.batch_id == prev_batch)))
+        # Two sources list different players (ESPN: every team's long-term injuries; the official report: only teams
+        # playing today or tomorrow). Moving from one to the other is a change of source, not of anyone's status.
+        if {i.provider for i in prev_rows} != {i.provider for i in cur}:
+            return out
+        if any(i.provider == "nba_official" for i in cur):
+            # A team that is not on a report (no game, or nothing submitted yet) carries no information, so only
+            # teams that submitted in both reports are compared.
+            # A team with nobody hurt has no row of its own, but it is on the report when its game is: every row
+            # carries its matchup ("BOS@ATL"), so both sides of a listed game count as submitted unless marked otherwise.
+            by_abbr = {t.abbr: t.id for t in s.scalars(select(Team))}
+
+            def sub(rows):
+                pending = {i.team_id for i in rows if i.status == NOT_SUBMITTED}
+                listed = {i.team_id for i in rows if i.status != NOT_SUBMITTED}
+                for i in rows:
+                    for ab in (i.comment or "").split("@") if i.status != NOT_SUBMITTED and i.comment and "@" in i.comment else ():
+                        if ab in by_abbr:
+                            listed.add(by_abbr[ab])
+                return listed - pending
+
+            both = sub(prev_rows) & sub(cur)
+            prev_rows = [i for i in prev_rows if i.team_id in both and i.status != NOT_SUBMITTED]
+            cur = [i for i in cur if i.team_id in both and i.status != NOT_SUBMITTED]
+        prev = {(i.player_id or i.player_name): i for i in prev_rows}
         now = {(i.player_id or i.player_name): i for i in cur}
         today = today or today_et()
         games = {}

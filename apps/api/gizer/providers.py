@@ -178,6 +178,7 @@ class InjuryRec(BaseModel):
     source_id: str | None
     player_name: str
     team_id: int | None
+    team_name: str | None = None   # a source that names the team instead of giving an id (the official NBA report)
     status: str
     detail: str | None = None
     comment: str | None = None

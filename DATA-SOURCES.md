@@ -36,3 +36,18 @@ dashboard only; nothing is redistributed.
 
 Current monthly provider cost: **$0** (no paid provider enabled). The Data Health page shows calls, quota
 used and configured cost per provider from the real call log.
+
+## NBA official injury report (D-048)
+Public PDF, `https://ak-static.cms.nba.com/referee/injury/Injury-Report_YYYY-MM-DD_HH_MMAM.pdf`, released through the
+day in Eastern time; no index and no key. Read by `gizer/nba_injury.py` with `pdftotext -layout`. Primary injury
+source since 2026-12-08; ESPN's injury page is the fallback. Covers only teams with a game today or tomorrow. A team
+may be shown as "NOT YET SUBMITTED": stored as unknown, never as available. Licensing: the league's public report;
+private research use only, same review as the other sources before any other use.
+
+## ESPN access from Server M (2026-12-08)
+`site.api.espn.com` has answered Server M with HTTP 403 since 2026-12-02 12:40 ET (address-level refusal by the CDN).
+Affected: schedule and pregame game lines (`/scoreboard`), live scores, game summaries, the ESPN injury page. Not
+affected from Server M on 2026-12-08: `sports.core.api.espn.com` (DraftKings listings, D-042), Kalshi, pbpstats, The
+Odds API, the NBA injury report. The refusal is not worked around; replacing or re-routing the schedule and score
+feeds needs an owner decision.
+

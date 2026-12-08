@@ -8,6 +8,7 @@ os.environ["GIZER_COOKIE_SECURE"] = "false"
 os.environ["GIZER_PROVIDER_MIN_INTERVAL_S"] = "0"
 os.environ["GIZER_SIM_DRAWS"] = "4000"
 os.environ["GIZER_ODDS_API_KEY"] = ""
+os.environ["GIZER_NBA_INJURY_REPORT_ENABLED"] = "false"   # no test reaches the league's site; test_nba_injury.py uses a saved report
 os.environ["GIZER_SEASONS"] = "2025-26"
 os.environ["GIZER_PUBLIC_ORIGIN"] = "http://testserver"
 

@@ -184,6 +184,31 @@ def test_material_change_invalidates_without_rewriting():
         assert any("unavailable" in " ".join(x.evidence["opposing"]).lower() for x in new)
 
 
+def test_team_without_a_submitted_injury_report_is_held_back():
+    """D-048: "NOT YET SUBMITTED" means nothing is known about that team. Its players and its games cannot qualify;
+    a game between two teams that did submit is judged as before."""
+    from gizer.ingestion import NOT_SUBMITTED
+    t = STATE["teams"]
+    now = STATE["now"] + timedelta(hours=4)
+    import uuid
+    with gdb.session_scope() as s:
+        s.add(gdb.InjurySnapshot(batch_id=uuid.uuid4().hex, player_id=None, player_name="Team (injury report not yet submitted)",
+                                 team_id=t[0], status=NOT_SUBMITTED, provider="nba_official", quality="pending",
+                                 ingested_at=now - timedelta(minutes=2), source_published_at=now - timedelta(minutes=2)))
+    for i in range(4):
+        add_quotes(f"S{i}", t[2 * i], t[2 * i + 1], spread=-5.5, total=229.5, at=now - timedelta(minutes=1))
+    res = R.publish_edition(SLATE, "update", now=now)
+    words = "has not been submitted"
+    with gdb.session_scope() as s:
+        rows = list(s.scalars(select(gdb.Selection).where(gdb.Selection.edition_id == res["id"])))
+    s0 = [x for x in rows if x.game_id == "S0"]
+    other = [x for x in rows if x.game_id == "S1"]
+    assert s0 and other
+    assert all(x.classification not in R.QUALIFIED for x in s0)
+    assert all(any(words in r for r in (x.rejection_reasons or [])) for x in s0)
+    assert not any(any(words in r for r in (x.rejection_reasons or [])) for x in other)
+
+
 def test_predictions_freeze_at_tipoff():
     after_tip = STATE["tipoff"] + timedelta(minutes=5)
     add_injuries([], at=after_tip - timedelta(minutes=1))
