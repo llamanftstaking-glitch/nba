@@ -1521,7 +1521,9 @@ async function runViewport(browser, label, viewport) {
   const pillIs = (root, st) => page.waitForFunction(([sel, v]) => document.querySelector(`${sel} [data-testid="jarvis-pill"]`)?.getAttribute("data-state") === v, [root, st], { timeout: 8000 }).then(() => true).catch(() => false);
   const sendJ = async (root, text) => {
     await page.locator(`${root} [data-testid="jarvis-input"]`).fill(text);
-    await page.locator(`${root} [data-testid="jarvis-input"]`).press("Enter");
+    // Project Pocket: on a touch keyboard Return is a new line; the Send button sends.
+    if (isMobile) await page.locator(`${root} [data-testid="jarvis-send"]`).click();
+    else await page.locator(`${root} [data-testid="jarvis-input"]`).press("Enter");
   };
   const answered = (root, n) => page.waitForFunction(([sel, k]) => document.querySelectorAll(`${sel} [data-testid="jarvis-answer"][data-streaming="0"]`).length === k && !document.querySelector(`${sel} [data-testid="jarvis-live"]`), [root, n], { timeout: 15000 }).then(() => true).catch(() => false);
   const P = '[data-testid="jarvis-page"]';
@@ -1670,7 +1672,8 @@ async function runViewport(browser, label, viewport) {
   await page.locator(`${P} [data-testid="jarvis-error"]`).waitFor({ timeout: 8000 }).catch(() => {});
   check(`[${label}] attachments: a 422 is shown verbatim and the attachment is kept for a retry`, (await page.locator(`${P} [data-testid="jarvis-error"]`).innerText().catch(() => "")).trim() === "FIXTURE: the message body exceeds the allowed size." && (await attCount(P, 1)));
   await page.locator(`${P} [data-testid="jarvis-input"]`).fill("trigger-invalid-image");
-  await page.locator(`${P} [data-testid="jarvis-input"]`).press("Enter");
+  if (isMobile) await page.locator(`${P} [data-testid="jarvis-send"]`).click();
+  else await page.locator(`${P} [data-testid="jarvis-input"]`).press("Enter");
   await page.waitForFunction(() => document.querySelector('[data-testid="jarvis-error"]')?.getAttribute("data-code") === "invalid_image", null, { timeout: 8000 }).catch(() => {});
   check(`[${label}] attachments: invalid_image is shown verbatim and the attachment is kept`, (await page.locator(`${P} [data-testid="jarvis-error"]`).innerText().catch(() => "")).trim() === "FIXTURE: the attached image could not be read. Attach a PNG, JPEG, WebP or GIF under 1.5 MB." && (await attCount(P, 1)));
   // send with an image and no text
@@ -1968,6 +1971,16 @@ async function parlayFlow(page, label, errors, shot) {
   check(`[${label}] parlay: the change is announced in a polite live region`, /Slip has 3 legs/.test(await page.locator(P("slip-live")).innerText()) && (await page.locator(P("slip-live")).getAttribute("aria-live")) === "polite");
   check(`[${label}] parlay: a price in the slip is marked pressed`, (await page.locator('button[data-testid="pp-price"][aria-pressed="true"]').count()) === 1);
   if (isMobile) check(`[mobile] parlay: the bottom bar reads "Slip · 3 legs"`, /Slip · 3 legs/.test(await page.locator(P("slip-bar-open")).innerText()));
+  if (isMobile) {
+    // Project Pocket: the legs can be listed above the bar without opening the dialog, so browsing continues.
+    await page.click(P("slip-peek-toggle"));
+    const peek = page.locator(P("slip-peek"));
+    check(`[mobile] parlay: the slip bar lists its 3 legs in place, without a dialog`, (await peek.locator("li").count()) === 3 && (await page.locator('[role="dialog"]').count()) === 0 && (await page.locator(P("slip-peek-toggle")).getAttribute("aria-expanded")) === "true");
+    const geo = await page.evaluate(() => { const r = (t) => document.querySelector(`[data-testid="${t}"]`).getBoundingClientRect(); const bar = r("slip-bar"), nav = r("bottom-nav"); const small = [...document.querySelectorAll('[data-testid="slip-peek-remove"], [data-testid="slip-peek-toggle"]')].filter((e) => { const q = e.getBoundingClientRect(); return q.width < 44 || q.height < 44; }).length; return { above: Math.round(bar.bottom) <= Math.round(nav.top) + 1, small, share: bar.height / innerHeight }; });
+    check(`[mobile] parlay: the open slip bar sits above the tab bar, covers under 60% of the screen, and its controls are 44px`, geo.above && geo.small === 0 && geo.share < 0.6, JSON.stringify(geo));
+    await page.click(P("slip-peek-toggle"));
+    check(`[mobile] parlay: the leg list closes again`, (await peek.count()) === 0);
+  }
 
   // --- refresh: the unfinished slip comes back ---
   await page.reload();
@@ -2615,7 +2628,7 @@ async function pwa(browser) {
   const res = await page.request.get(`${BASE}/manifest.webmanifest`, { maxRedirects: 0 });
   const m = res.status() === 200 ? await res.json().catch(() => null) : null;
   check("[pwa] manifest is served without a session", res.status() === 200 && m !== null, `status ${res.status()}`);
-  check("[pwa] manifest: name, start_url /live, standalone, theme colours", m?.name === "GIZER NBA" && m?.start_url === "/live" && m?.display === "standalone" && Boolean(m?.theme_color) && Boolean(m?.background_color), JSON.stringify(m)?.slice(0, 200));
+  check("[pwa] manifest: name, start_url / (Home, Project Pocket), standalone, theme colours", m?.name === "GIZER NBA" && m?.start_url === "/" && m?.display === "standalone" && Boolean(m?.theme_color) && Boolean(m?.background_color), JSON.stringify(m)?.slice(0, 200));
   let iconsOk = Array.isArray(m?.icons) && m.icons.length >= 2;
   for (const ic of m?.icons ?? []) {
     const r = await page.request.get(`${BASE}${ic.src}`, { maxRedirects: 0 });
@@ -2625,7 +2638,13 @@ async function pwa(browser) {
   await page.goto(`${BASE}/login`);
   const head = await page.evaluate(() => ({ manifest: document.querySelector('link[rel="manifest"]')?.getAttribute("href"), apple: document.querySelector('link[rel="apple-touch-icon"]')?.getAttribute("href"), capable: document.querySelector('meta[name="apple-mobile-web-app-capable"], meta[name="mobile-web-app-capable"]')?.getAttribute("content"), sw: "serviceWorker" in navigator ? navigator.serviceWorker.getRegistrations().then((r) => r.length) : 0 }));
   check("[pwa] pages link the manifest and the iOS home-screen meta", head.manifest === "/manifest.webmanifest" && Boolean(head.apple) && head.capable === "yes", JSON.stringify(head));
-  check("[pwa] no service worker is registered", (await page.evaluate(() => ("serviceWorker" in navigator ? navigator.serviceWorker.getRegistrations().then((r) => r.length) : 0))) === 0);
+  // Project Pocket (D-047): a service worker is allowed for the app's own files and an offline page, never for data.
+  const sw = await page.request.get(`${BASE}/sw.js`);
+  const swText = sw.ok() ? await sw.text() : "";
+  check("[pwa] the service worker and the offline page load without a session and are not cached by the browser", sw.status() === 200 && /no-cache/.test(sw.headers()["cache-control"] ?? "") && (await page.request.get(`${BASE}/offline.html`)).status() === 200, `status ${sw.status()} ${sw.headers()["cache-control"]}`);
+  check("[pwa] the service worker never answers /api/ requests and has no cache write outside _next/static", /pathname\.startsWith\("\/api\/"\)[^\n]*return;/.test(swText) && (swText.match(/cache\.put\(/g) ?? []).length === 1 && swText.indexOf("cache.put(") > swText.indexOf('startsWith("/_next/static/")'));
+  const offlineText = await (await page.request.get(`${BASE}/offline.html`)).text();
+  check("[pwa] the offline page says nothing shown would be current and carries the research notice", /You are offline/.test(offlineText) && /would be current/.test(offlineText) && offlineText.includes(DISCLAIMER));
   await context.close();
 }
 

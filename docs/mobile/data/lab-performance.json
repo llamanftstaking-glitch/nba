@@ -1,0 +1,103 @@
+{
+ "captured": "2026-12-08",
+ "method": "Chromium, phone profile 390x844, 4x CPU slowdown, 150 ms latency, 1.6 Mbps down, cold cache, service worker blocked, median of 3 loads, FIXTURE data. Lab numbers, not field Core Web Vitals; INP not measured.",
+ "baseline": "main d264a7c",
+ "rows": [
+  {
+   "label": "baseline",
+   "route": "/",
+   "fcpMs": 540,
+   "lcpMs": 3156,
+   "cls": 0.302,
+   "jsKB": 419
+  },
+  {
+   "label": "baseline",
+   "route": "/picks",
+   "fcpMs": 536,
+   "lcpMs": 1796,
+   "cls": 0.054,
+   "jsKB": 413
+  },
+  {
+   "label": "baseline",
+   "route": "/jarvis",
+   "fcpMs": 568,
+   "lcpMs": 1752,
+   "cls": 0.045,
+   "jsKB": 414
+  },
+  {
+   "label": "baseline",
+   "route": "/parlay-builder",
+   "fcpMs": 564,
+   "lcpMs": 1844,
+   "cls": 0.587,
+   "jsKB": 392
+  },
+  {
+   "label": "baseline",
+   "route": "/player-props",
+   "fcpMs": 556,
+   "lcpMs": 2816,
+   "cls": 0.071,
+   "jsKB": 405
+  },
+  {
+   "label": "baseline",
+   "route": "/games",
+   "fcpMs": 556,
+   "lcpMs": 2688,
+   "cls": 0.302,
+   "jsKB": 405
+  },
+  {
+   "label": "pocket-final",
+   "route": "/",
+   "fcpMs": 592,
+   "lcpMs": 2352,
+   "cls": 0.001,
+   "jsKB": 278
+  },
+  {
+   "label": "pocket-final",
+   "route": "/picks",
+   "fcpMs": 588,
+   "lcpMs": 1860,
+   "cls": 0.002,
+   "jsKB": 254
+  },
+  {
+   "label": "pocket-final",
+   "route": "/jarvis",
+   "fcpMs": 604,
+   "lcpMs": 1760,
+   "cls": 0,
+   "jsKB": 247
+  },
+  {
+   "label": "pocket-final",
+   "route": "/parlay-builder",
+   "fcpMs": 564,
+   "lcpMs": 2176,
+   "cls": 0.015,
+   "jsKB": 247
+  },
+  {
+   "label": "pocket-final",
+   "route": "/player-props",
+   "fcpMs": 600,
+   "lcpMs": 1824,
+   "cls": 0.086,
+   "jsKB": 253
+  },
+  {
+   "label": "pocket-final",
+   "route": "/games",
+   "fcpMs": 584,
+   "lcpMs": 2116,
+   "cls": 0.001,
+   "jsKB": 254
+  }
+ ]
+}

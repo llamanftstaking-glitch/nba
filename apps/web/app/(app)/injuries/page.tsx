@@ -27,7 +27,7 @@ function Row({ r }: { r: InjuryRow }) {
       <div className="min-w-0">
         <div className="truncate text-sm">
           {r.player_id !== null ? (
-            <DLink href={`/players/${r.player_id}`} className="hover:underline">
+            <DLink href={`/players/${r.player_id}`} className="hover:underline tap-y">
               {name}
             </DLink>
           ) : (

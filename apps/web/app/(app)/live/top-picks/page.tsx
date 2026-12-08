@@ -122,7 +122,7 @@ export default function TopPicksLivePage() {
                     <div className="flex flex-wrap items-baseline justify-between gap-2 border-b-2 border-ink pb-1.5">
                       <h2 className="h-sub">
                         {first.game_id ? (
-                          <DLink href={`/games/${encodeURIComponent(first.game_id)}?tab=live`} className="hover:underline">
+                          <DLink href={`/games/${encodeURIComponent(first.game_id)}?tab=live`} className="tap-y hover:underline">
                             {first.game_label ?? "Game"}
                           </DLink>
                         ) : (

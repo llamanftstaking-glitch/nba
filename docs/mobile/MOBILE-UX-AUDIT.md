@@ -140,17 +140,21 @@ Worth keeping, so the redesign does not undo it: nothing below 13px; no horizont
 overlay primitive with correct focus handling; honest status wording on every score and estimate; 44px controls on
 most buttons; a bottom tab bar and a More sheet that already exist and only need the right contents.
 
-## What Pocket does about it
+## What Pocket did about it
 
-| Milestone | Findings addressed |
+| Findings | State after the work (see `TEST-REPORT.md`) |
 |---|---|
-| 1 Shell (done on this branch) | N1, N2, N3, N4, N5, C3, part of C1, part of J1, B6 |
-| 2 JARVIS | J1 to J5 |
-| 3 Home and Top Picks | C2, C4, L1 |
-| 4 Builder | B1 to B5 |
-| 5 Games | L2 |
-| 6 Tables, filters, touch | L3, T1 to T5, N6 |
-| 7 Installable app | service worker, offline and stale states |
-| 8 Performance | P1 to P4, with measured vitals |
-
-Results of milestone 1 against this baseline are in `TEST-REPORT.md`.
+| N1 to N5, C1, C3, B6 | Fixed (shell) |
+| C2, C4 | Fixed (two-line intros; Top Picks shows picks on the first screen) |
+| L1 | Eased with a jump bar; Home is still long |
+| J1, J2, J4 | Fixed and probed in both engines |
+| J3, J5 | Implemented; not verified by a rendered test |
+| B1, B3, B5 | Fixed (slip bar with three states; tab-row fade; grid scrolls in its own region) |
+| B2, B4 | Open |
+| T1, T2, T3, T5 | Fixed for what the audit found (94 to 11 small targets on phones, 711 to 98 on a tablet) |
+| T4 | Open (`title` attributes) |
+| L2, L3, N6, N7 | Open |
+| P1 | Eased: the server now sends the top bar; pages still render in the browser |
+| P2, P4 | Charts load on demand; lab LCP and CLS inside target on six pages |
+| P3 | Unchanged |
+| Installable app | Service worker, offline page, offline banner, install guide; not verified on a device |

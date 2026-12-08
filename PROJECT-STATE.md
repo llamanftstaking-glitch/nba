@@ -1,6 +1,6 @@
 # Project state
 
-_Last updated: 2026-12-08, 0.11.0 IN PROGRESS (ticket builder and fetch-all backend on `main`; production is 0.10.2). Handoff: `docs/operations/HANDOFF.md`._
+_Last updated: 2026-12-08. `main` = 0.11.0 backend IN PROGRESS + Project Pocket (phone experience, tested, not released). Production is 0.10.2. Handoff: `docs/operations/HANDOFF.md`._
 
 ## Status
 | Area | Status |
@@ -92,13 +92,13 @@ injury report), `POST /parlay/odds-api/refresh-all` (owner, credit pre-check, qu
 stale injury report on production (cause NOT VERIFIED). Open owner decision: automatic FanDuel fetching within the
 500-credit free tier. Work continues on the owner's Mac: `docs/operations/HANDOFF.md`.
 
-## 2026-12-08: Project Pocket (phone experience), milestone 1 IN PROGRESS on `feature/project-pocket` (D-047)
-Rendered audit of the phone experience done (`docs/mobile/MOBILE-UX-AUDIT.md`: 46 routes, six viewports, fixture data,
-emulation). Milestone 1, the phone shell (tabs Home / Games / Builder / JARVIS / More, sticky top bar, date and
-scoreboard only where used, one-column More, builder inside the tab bar, JARVIS height), is IMPLEMENTED and TESTED
-against the e2e mock; results in `docs/mobile/TEST-REPORT.md`. NOT VERIFIED on a physical phone or against the real
-backend. NOT merged to `main`, NOT released: the owner approves the before-and-after screenshots first. Milestones 2
-to 8 not started (`docs/mobile/DESIGN-SYSTEM.md` section 7).
+## 2026-12-08: Project Pocket (phone experience), D-047: on `main`, NOT released
+IMPLEMENTED and TESTED against the e2e mock in Chromium and WebKit emulation (smoke 3942 passed, 0 failed; no page
+overflow from 320 to 768px; lab LCP and CLS inside target on the six pages measured). What changed, the numbers and
+the list of what is not built yet: `docs/mobile/TEST-REPORT.md`; the audit that motivated it:
+`docs/mobile/MOBILE-UX-AUDIT.md`. NOT VERIFIED on a physical phone, against the real backend, or on Server M.
+NOT promoted to `production`: `main` also carries the unfinished 0.11.0 ticket-builder backend, and promotion waits
+for the owner (see the audit's open decisions).
 
 ## 2026-12-08: project audit
 Security, backend, infrastructure and frontend audits were run on `main` at `d264a7c`. The reports are held outside

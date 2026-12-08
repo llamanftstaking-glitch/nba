@@ -21,7 +21,7 @@ function PlayerLine({ p }: { p: LineupPlayer }) {
         <span className="min-w-0">
           <span className="block truncate text-sm">
             {p.player_id !== null ? (
-              <DLink href={`/players/${p.player_id}`} className="hover:underline">
+              <DLink href={`/players/${p.player_id}`} className="hover:underline tap-y">
                 {name}
               </DLink>
             ) : (

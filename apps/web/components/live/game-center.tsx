@@ -62,7 +62,7 @@ function LeaderCell({ x, align }: { x: LeaderOne; align: "left" | "right" }) {
       <span className="score block text-[2rem] text-ink">{x.value ?? <NA />}</span>
       <span className="block break-words text-sm leading-tight text-soft">
         {x.player_id !== null ? (
-          <DLink href={`/players/${x.player_id}`} className="hover:underline">
+          <DLink href={`/players/${x.player_id}`} className="hover:underline tap-y">
             {x.name}
           </DLink>
         ) : (

@@ -17,7 +17,7 @@ export function DateSelector() {
   const options = current && !available.includes(current) ? [current, ...available] : available;
   const isHistorical = cc.data ? !cc.data.is_today : false;
 
-  const btn = "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-ink hover:bg-raised disabled:cursor-not-allowed disabled:text-faint md:h-9 md:w-9";
+  const btn = "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-ink hover:bg-raised disabled:cursor-not-allowed disabled:text-faint lg:h-9 lg:w-9";
   return (
     <div className="flex min-w-0 items-center gap-1" data-testid="date-selector">
       <button type="button" className={btn} aria-label="Previous day" disabled={!current} onClick={() => current && setDate(shiftDate(current, -1))}>
@@ -26,7 +26,7 @@ export function DateSelector() {
       <label className="min-w-0">
         <span className="sr-only">Slate date</span>
         <select
-          className="num h-11 min-w-0 max-w-[190px] rounded border border-line-strong bg-bg2 pl-3 pr-8 text-sm font-semibold text-ink hover:border-ink md:h-9"
+          className="num h-11 min-w-0 max-w-[190px] rounded border border-line-strong bg-bg2 pl-3 pr-8 text-sm font-semibold text-ink hover:border-ink lg:h-9"
           value={current ?? ""}
           disabled={!current}
           onChange={(e) => setDate(e.target.value || undefined)}

@@ -41,7 +41,7 @@ function Sources({ sources }: { sources: JarvisSource[] }) {
   if (sources.length === 0) return <span className="text-sm text-faint">No sources recorded</span>;
   return (
     <details className="group" data-testid="jarvis-sources">
-      <summary className="link inline-flex min-h-[44px] cursor-pointer list-none items-center gap-1 text-sm text-ink md:min-h-0 [&::-webkit-details-marker]:hidden">
+      <summary className="link inline-flex min-h-[44px] cursor-pointer list-none items-center gap-1 text-sm text-ink lg:min-h-0 [&::-webkit-details-marker]:hidden">
         Sources ({sources.length}) <ChevronDown className="h-3 w-3 transition-transform group-open:rotate-180" aria-hidden />
       </summary>
       <ul className="mt-1 space-y-1">
@@ -216,8 +216,20 @@ export function JarvisConversationView({
   const empty = messages.length === 0 && !live;
   const noContext = !contextInput || !(contextInput.game_id || contextInput.player_id || contextInput.ticker || contextInput.selection_id || contextInput.combo_id);
 
+  // Follow the answer only while the reader is at the bottom of the thread. Scrolling up to re-read pins the
+  // view; sending a message, or scrolling back down, resumes following.
+  const followRef = useRef(true);
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
+    const box = endRef.current?.parentElement;
+    if (!box) return;
+    const onScroll = () => {
+      followRef.current = box.scrollHeight - box.scrollTop - box.clientHeight < 96;
+    };
+    box.addEventListener("scroll", onScroll, { passive: true });
+    return () => box.removeEventListener("scroll", onScroll);
+  }, []);
+  useEffect(() => {
+    if (followRef.current) endRef.current?.scrollIntoView({ block: "end" });
   }, [messages.length, live?.text, live?.tools.length]);
 
   const addFiles = useCallback(async (files: File[]) => {
@@ -259,6 +271,7 @@ export function JarvisConversationView({
   const submit = (value: string) => {
     if ((!value.trim() && attachments.length === 0) || streaming || preparing) return;
     const sent = attachments;
+    followRef.current = true; // the owner just asked: follow the answer
     const result = onSend(value, deep, sent.map((a) => ({ media_type: a.media_type, data: a.data, url: a.url })));
     setText("");
     setDeep(false); // deep review is a per-message choice
@@ -273,7 +286,10 @@ export function JarvisConversationView({
     });
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    // On a touch keyboard Return starts a new line and the Send button sends (there is no Shift+Enter there).
+    // With a hardware keyboard Enter sends and Shift+Enter starts a new line, as before.
+    const touchKeyboard = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touchKeyboard) {
       e.preventDefault();
       submit(text);
     }
@@ -383,7 +399,7 @@ export function JarvisConversationView({
       </div>
 
       <form
-        className={cn("rounded border border-ink bg-bg2", compact ? "mx-3 mb-3 p-2.5" : "p-3 md:p-4")}
+        className={cn("rounded border border-ink bg-bg2", compact ? "mx-3 mb-[max(0.75rem,env(safe-area-inset-bottom))] p-2.5" : "p-3 max-[359px]:p-2 md:p-4")}
         onSubmit={(e) => {
           e.preventDefault();
           submit(text);
@@ -419,6 +435,7 @@ export function JarvisConversationView({
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKey}
+            enterKeyHint="enter"
             onPaste={onPaste}
             rows={compact ? 2 : 2}
             maxLength={8000}
@@ -427,7 +444,7 @@ export function JarvisConversationView({
             data-testid="jarvis-input"
           />
         </label>
-        <div className="mt-1 flex items-center gap-1.5 sm:gap-2">
+        <div className="mt-1 flex min-w-0 items-center gap-1.5 max-[359px]:gap-1 sm:gap-2">
           <input
             ref={fileRef}
             type="file"
@@ -456,7 +473,7 @@ export function JarvisConversationView({
                 ["deep", "Deep review", "Opus, costs more, this message only", deep, () => setDeep(true), "jarvis-deep"],
               ] as const
             ).map(([id, label, hint, on, pick, tid], i) => (
-              <label key={id} title={hint} className={cn("relative inline-flex min-h-[44px] cursor-pointer items-center whitespace-nowrap px-2.5 text-sm font-semibold max-[359px]:px-1.5 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-ink sm:px-3 md:min-h-[40px]", i > 0 && "border-l border-line-strong", on ? "bg-ink text-bg2 has-[:focus-visible]:outline-bg2" : "text-muted hover:text-ink")}>
+              <label key={id} title={hint} className={cn("relative inline-flex min-h-[44px] cursor-pointer items-center whitespace-nowrap px-2.5 text-sm font-semibold max-[359px]:px-1 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-ink sm:px-3 lg:min-h-[40px]", i > 0 && "border-l border-line-strong", on ? "bg-ink text-bg2 has-[:focus-visible]:outline-bg2" : "text-muted hover:text-ink")}>
                 <input type="radio" name={`jarvis-depth-${compact ? "panel" : "page"}`} value={id} checked={on} onChange={pick} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label={`${label} (${hint})`} data-testid={tid} />
                 {id === "standard" ? label : <><span className={compact ? undefined : "sm:hidden"}>{id === "quick" ? "Quick" : "Deep"}</span>{!compact && <span className="hidden sm:inline">{label}</span>}</>}
               </label>
@@ -468,7 +485,7 @@ export function JarvisConversationView({
               <Square className="h-3.5 w-3.5" aria-hidden /> Stop
             </button>
           ) : (
-            <button type="submit" disabled={(!text.trim() && attachments.length === 0) || preparing} className="inline-flex h-11 shrink-0 items-center gap-2 rounded bg-ink px-4 text-sm font-semibold text-bg2 hover:bg-soft disabled:bg-raised disabled:text-faint max-[359px]:px-3" data-testid="jarvis-send">
+            <button type="submit" disabled={(!text.trim() && attachments.length === 0) || preparing} className="inline-flex h-11 shrink-0 items-center gap-2 rounded bg-ink px-4 text-sm font-semibold text-bg2 hover:bg-soft disabled:bg-raised disabled:text-faint max-[359px]:px-2.5" data-testid="jarvis-send">
               <Send className="h-4 w-4" aria-hidden /> <span className={compact ? "sr-only" : "max-sm:sr-only"}>Send</span>
             </button>
           )}

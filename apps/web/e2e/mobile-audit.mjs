@@ -84,10 +84,12 @@ const measure = () => {
     }
   }
   // Touch targets.
-  const targets = [...document.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [role=switch], [role=checkbox]')].filter(visible);
+  const targets = [...document.querySelectorAll('a[href], button, input:not([type=hidden]):not(.sr-only), select, textarea, summary, [role=button], [role=tab], [role=switch], [role=checkbox]')].filter(visible);
   let small44 = 0, small32 = 0; const smallExamples = [];
   for (const el of targets) {
-    const r = el.getBoundingClientRect();
+    // A checkbox or radio is tapped through its label: measure the label when there is one.
+    const box = el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio") ? (el.closest("label") ?? el) : el;
+    const r = box.getBoundingClientRect();
     const inlineLink = el.tagName === "A" && getComputedStyle(el).display === "inline";
     if (inlineLink) continue; // inline text links are exempt (WCAG 2.5.8)
     if (r.width < 44 || r.height < 44) {
@@ -172,7 +174,6 @@ for (const [w, h] of VIEWPORTS) {
     }).catch(() => null);
     if (SHOT_AT.has(key)) {
       await page.screenshot({ path: join(OUT, `${ENGINE}-${key}-${name}.jpg`), type: "jpeg", quality: 72 }).catch(() => {});
-      if (key === "390x844") await page.screenshot({ path: join(OUT, `${ENGINE}-${key}-${name}-full.jpg`), type: "jpeg", quality: 60, fullPage: true }).catch(() => {});
     }
     results.push({ engine: ENGINE, viewport: key, route, name, status, loadMs, errors: [...errors].slice(0, 4), ...m, perf });
     process.stdout.write(`${key} ${route} ovf=${m?.pageOverflow} small44=${m?.small44}/${m?.targets} txt<13=${m?.small13}/${m?.textEls} screens=${m?.screens}\n`);

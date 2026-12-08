@@ -32,7 +32,7 @@ function Row({ p }: { p: LineupPlayer }) {
     <li className="flex min-h-[28px] min-w-0 items-center gap-1.5 text-sm" data-testid="lc-player">
       <span className="w-5 shrink-0 text-xs font-semibold text-muted">{p.position ?? "—"}</span>
       {p.player_id !== null ? (
-        <DLink href={`/players/${p.player_id}`} className="min-w-0 truncate hover:underline">
+        <DLink href={`/players/${p.player_id}`} className="min-w-0 truncate hover:underline tap-y">
           {name}
         </DLink>
       ) : (

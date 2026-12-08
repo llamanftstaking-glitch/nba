@@ -1,6 +1,6 @@
 # GIZER NBA on a phone — Project Pocket design system
 
-Status: milestone 1 (shell) IMPLEMENTED on `feature/project-pocket`, 2026-12-08. Decision: D-047.
+Status: IMPLEMENTED on `feature/project-pocket`, 2026-12-08 (what is done and what is open: section 7). Decision: D-047.
 This file extends `docs/design/DESIGN-SYSTEM.md` (Courtside) for screens below 1024px. Tokens, type, colour and the
 prohibited patterns are Courtside's and are not repeated here. Where the two files disagree about a phone, this one
 wins; `CLAUDE.md` wins over both.
@@ -80,10 +80,12 @@ Rules:
 |---|---|---|
 | A table of more than four columns | Compact row: identity, the one number that matters, one status; tap or chevron expands the rest in place. Or a detail screen. | Label/value stacks of every column; whole-page sideways scroll |
 | A table that must stay a grid (box score, game log) | Sticky first column inside its own labelled, focusable, horizontally scrolling region, with a fade at the edge that still has content | `overflow-hidden` clipping |
-| Filters | One "Filters" button with a count, opening a bottom sheet with Reset and Apply; active filters as removable labels under the page title; state in the URL | A permanent filter panel above the list |
-| A long explanation | One line, then "More" in a `Collapsible` | A paragraph above the first row of content |
+| Filters | `ui/filter-sheet.tsx`: one "Filters" button with a count, opening a bottom sheet with Reset and Apply; active filters as removable labels beside it; the page keeps its search field (and at most one switch) outside the sheet | A permanent filter panel above the list |
+| A long explanation | `ui/clamp.tsx`: two lines, then "Read more" (below 768px). `PageHeader` does this for every page intro | A paragraph above the first row of content |
 | A row of tabs that overflows | Horizontal scroll with an edge fade and the current tab scrolled into view | A hidden scrollbar and a clipped word |
-| The research slip | A bar above the tab bar ("Slip, 3 legs, Review"), opening a sheet at two heights and a full-screen review | A full-screen dialog as the only state |
+| The research slip | A bar above the tab bar; a chevron lists the legs above the bar without a dialog, so markets stay usable and a leg can be removed in place; "Review" opens the full-screen review | A full-screen dialog as the only state |
+| Data that arrives after the page | Reserve its height (a `min-h` with a sentence in it) and keep the footer below the first screen, so nothing visible moves when it lands | A line that appears and pushes the list down |
+| A short link or a checkbox in a list | `.tap-y` on the link (44px hit area, layout unchanged); a `label` around the checkbox (44px tall on touch) | A 20px target |
 | JARVIS | Full height between top bar and tab bar; composer pinned to the bottom, on the keyboard when it is up; Enter inserts a line, the Send button sends; no forced scroll while the owner is reading up the thread | A fixed-height box inside a scrolling page |
 
 Overlays stay on Radix Dialog (`ui/sheet.tsx`). No new sheet, gesture or animation dependency without a
@@ -104,15 +106,18 @@ expanded part only when the collapsed row shows no number they qualify.
 
 ## 7. Milestones
 
-| # | Scope | Status |
-|---|---|---|
-| 1 | Shell: five tabs, sticky top bar, date and strip only where used, More in one column, keyboard and safe-area variables, builder inside the tab bar, JARVIS height | IMPLEMENTED, see `TEST-REPORT.md` |
-| 2 | JARVIS: pinned composer, keyboard handling, newline on Enter, scroll anchoring, history drawer | Not started |
-| 3 | Home and Top Picks: compact slate, edition status, expandable pick rows, explanations collapsed | Not started |
-| 4 | Builder: step flow, compact market rows, slip sheet with three heights, slip available outside `/parlay-builder` | Not started |
-| 5 | Games: sticky score header, swipeable game selector, contained box score | Not started |
-| 6 | Tables and filters across More (props, Kalshi, minutes, results, players) | Not started |
-| 7 | Installable app: service worker (static assets and offline page only), install guidance, stale and offline states | Not started |
-| 8 | Performance: shell prerender, charts loaded on demand, measured LCP / INP / CLS | Not started |
+State on 2026-12-08 (`feature/project-pocket`). Evidence for every "done" is in `TEST-REPORT.md`.
 
-Each milestone ships behind the owner's approval of before-and-after screenshots at identical viewports.
+| # | Scope | Done | Open |
+|---|---|---|---|
+| 1 | Shell | Five tabs, sticky top bar, date and strip only where used, More in one column, keyboard and safe-area variables, builder inside the tab bar | Notifications and account in the phone top bar |
+| 2 | JARVIS | Fills the screen; Return is a new line on touch and Send sends; follows an answer only at the bottom; fits 320px | History drawer review, copy control, tables in answers |
+| 3 | Home and Top Picks | Two-line intros with "Read more" on every page; Home jump bar; Top Picks shows picks on the first screen | Compact slate and edition status above the hero; expandable pick rows |
+| 4 | Builder | Slip bar with three states (bar, legs in place, full review); grid scrolls in its own region on tablets | Step flow, compact market rows, slip usable from other pages |
+| 5 | Games | Nothing new (the sticky score header already existed) | Swipe between games; lighter default tab |
+| 6 | Tables, filters, touch | Filter sheet with Reset, Apply and removable labels on Player Props; 44px hit areas for checkboxes, short links and short tabs; touch sizing up to 1023px | Filter sheet on Kalshi, Minutes, Results; compact expandable rows for wide tables |
+| 7 | Installable app | Service worker (app files and offline page only), offline page, offline banner, install guide, opens on Home | Verification on a physical iPhone and Android phone |
+| 8 | Performance | Charts loaded on demand, top bar in the server HTML, reserved heights; lab LCP and CLS inside target on the six pages measured | Field measurement; INP; the chart-heavy pages |
+
+A milestone's open items ship the same way: rendered checks at 320, 390 and 430px in Chromium and WebKit, then the
+owner's approval of before-and-after screenshots.

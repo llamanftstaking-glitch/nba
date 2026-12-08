@@ -57,7 +57,7 @@ export function ScoreboardStrip() {
     });
   const d = q.data;
   const liveCount = d?.live_count ?? 0;
-  const dayBtn = "inline-flex min-h-[44px] items-center border-b-2 px-2 text-sm md:min-h-0 md:h-7";
+  const dayBtn = "inline-flex min-h-[44px] items-center border-b-2 px-2 text-sm lg:min-h-0 lg:h-7";
   const on = "border-ink font-bold text-ink";
   const off = "border-transparent font-medium text-muted hover:text-ink";
   const which = !d ? "today" : d.date === d.today ? "today" : d.date < d.today ? "yesterday" : "tomorrow";
@@ -65,7 +65,7 @@ export function ScoreboardStrip() {
     <section className="border-b border-line bg-bg" aria-label="Scoreboard" data-testid="scoreboard-strip" data-collapsed={collapsed ? "1" : "0"}>
       <div className="mx-auto w-full max-w-[calc(1320px+2*var(--gutter))] px-[var(--gutter)]">
         <div className="flex items-center gap-2">
-          <DLink href="/live" className="flex min-h-[44px] shrink-0 items-center gap-2 text-sm font-bold text-ink md:min-h-8">
+          <DLink href="/live" className="flex min-h-[44px] shrink-0 items-center gap-2 text-sm font-bold text-ink lg:min-h-8">
             {liveCount > 0 && <LiveDot />}
             Scores
             {d && <span className="num hidden font-normal text-muted sm:inline">{liveCount > 0 ? `${liveCount} in progress` : `${d.games.length} game${d.games.length === 1 ? "" : "s"}`}</span>}
@@ -86,12 +86,12 @@ export function ScoreboardStrip() {
               </button>
             </div>
           )}
-          <button type="button" onClick={toggle} aria-expanded={!collapsed} aria-label={collapsed ? "Show scoreboard" : "Hide scoreboard"} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-ink hover:bg-raised md:h-8 md:w-8" data-testid="strip-toggle">
+          <button type="button" onClick={toggle} aria-expanded={!collapsed} aria-label={collapsed ? "Show scoreboard" : "Hide scoreboard"} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-ink hover:bg-raised lg:h-8 lg:w-8" data-testid="strip-toggle">
             {collapsed ? <ChevronDown className="h-5 w-5" aria-hidden /> : <ChevronUp className="h-5 w-5" aria-hidden />}
           </button>
         </div>
         {!collapsed && (
-          <div className="pb-1.5">
+          <div className="min-h-[74px] pb-1.5">
             {q.isPending ? (
               <p className="py-2 text-sm text-muted" role="status">Loading scores…</p>
             ) : q.isError ? (

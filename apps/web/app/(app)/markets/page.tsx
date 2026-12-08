@@ -34,7 +34,7 @@ export default function MarketsPage() {
                 key={g.id}
                 title={g.label}
                 right={
-                  <DLink href={`/games/${encodeURIComponent(g.id)}`} className="link">
+                  <DLink href={`/games/${encodeURIComponent(g.id)}`} className="link tap-y">
                     Game research →
                   </DLink>
                 }

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Providers } from "@/components/shell/providers";
+import { Pwa } from "@/components/pwa";
 // The typeface is self-hosted through @fontsource so the build never depends on a network fetch.
 // wdth.css carries both axes: weight 100–900 and width 62–125.
 import "@fontsource-variable/archivo/wdth.css";
@@ -27,6 +28,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body className="min-h-screen bg-bg font-sans text-ink">
+        <Pwa />
         <Providers>{children}</Providers>
       </body>
     </html>

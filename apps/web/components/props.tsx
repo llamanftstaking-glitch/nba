@@ -3,9 +3,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, ChevronUp, Plus } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import { ClassificationBadge } from "@/components/classification-badge";
 import { PlayerAvatar } from "@/components/player-avatar";
-import { PlayerHistory } from "@/components/player-history";
 import { ProbabilityDisplay } from "@/components/prob";
 import { AvailabilityStatus, FreshnessIndicator, LineupStatusLabel, OriginTag } from "@/components/status";
 import { StatusDot } from "@/components/ui/badge";
@@ -21,6 +21,17 @@ import { DLink } from "@/lib/date";
 import { fmtAmerican, fmtDateTimeET, fmtLine, fmtNum, fmtTimeET, ORIGIN_LABELS, propMarketName, titleCase } from "@/lib/format";
 import { useDebounced } from "@/lib/use-debounced";
 import type { ManualEntry, ManualEntryBody, PropMarketInfo, PropRow as Prop } from "@/lib/types";
+
+// The history view draws charts and opens only inside the prop sheet. Loading it on demand keeps the chart library
+// (about 129 KB compressed) out of every page that merely lists a prop row, Home included.
+const PlayerHistory = dynamic(() => import("@/components/player-history").then((m) => m.PlayerHistory), {
+  ssr: false,
+  loading: () => (
+    <p role="status" className="text-sm text-muted">
+      Loading history…
+    </p>
+  ),
+});
 
 export const propKey = (p: Prop) => `${p.player_id}:${p.market}:${p.game_id}`;
 

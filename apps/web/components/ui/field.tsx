@@ -3,7 +3,7 @@ import { cn } from "@/lib/cn";
 
 // 16px text in inputs stops iOS from zooming on focus; the boundary is 5.4:1 on the sheet.
 const BASE =
-  "h-11 w-full min-w-0 rounded border border-line-strong bg-bg2 px-3 text-base text-ink placeholder:text-faint hover:border-ink md:h-10 md:text-sm";
+  "h-11 w-full min-w-0 rounded border border-line-strong bg-bg2 px-3 text-base text-ink placeholder:text-faint hover:border-ink lg:h-10 lg:text-sm";
 
 export function Field({ label, children, className, hint }: { label: string; children: ReactNode; className?: string; hint?: string }) {
   return (

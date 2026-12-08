@@ -113,7 +113,7 @@ function PlayerCell({ r }: { r: MinutesRow }) {
     <span className="flex items-center gap-2.5">
       <PlayerAvatar name={r.player_name} src={r.headshot_url} size={32} />
       <span className="min-w-0">
-        <DLink href={`/players/${r.player_id}`} className="block text-sm font-semibold leading-5 text-ink hover:underline" onClick={(e) => e.stopPropagation()}>
+        <DLink href={`/players/${r.player_id}`} className="block text-sm font-semibold leading-5 text-ink hover:underline tap-y" onClick={(e) => e.stopPropagation()}>
           {r.player_name}
         </DLink>
         <span className="block text-xs text-muted">

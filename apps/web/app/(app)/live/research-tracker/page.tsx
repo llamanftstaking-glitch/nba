@@ -37,7 +37,7 @@ function TicketCard({ t }: { t: TrackerItem }) {
               <div className="break-words text-sm font-medium text-ink">{l.label}</div>
               <div className="text-xs text-muted">
                 {l.game_id && l.game_label ? (
-                  <DLink href={`/games/${encodeURIComponent(l.game_id)}?tab=live`} className="hover:underline">
+                  <DLink href={`/games/${encodeURIComponent(l.game_id)}?tab=live`} className="tap-y hover:underline">
                     {l.game_label}
                   </DLink>
                 ) : (

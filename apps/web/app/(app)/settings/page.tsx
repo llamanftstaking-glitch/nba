@@ -1,5 +1,6 @@
 "use client";
 
+import { InstallGuide } from "@/components/install-guide";
 import { useQuery } from "@tanstack/react-query";
 import { MetricsInline } from "@/components/metrics";
 import { Badge } from "@/components/ui/badge";
@@ -59,6 +60,9 @@ export default function SettingsPage() {
       </QueryView>
       <Panel title="Data providers">
         <OddsKeyPanel />
+      </Panel>
+      <Panel title="Install on your phone">
+        <InstallGuide />
       </Panel>
       <Panel title="Operations and research tools">
         <ul className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4">

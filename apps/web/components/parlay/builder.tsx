@@ -2,7 +2,7 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronUp, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { JarvisLauncher } from "@/components/jarvis/panel";
@@ -21,7 +21,7 @@ import type { ParlayCategory, ParlaySlateGame } from "@/lib/types";
 import { BookFilters, GameHeader, GameList, GameStrip } from "./games";
 import { MarketsView } from "./markets";
 import { MySlipsView } from "./owner-slips";
-import { BOOK_ORDER, bookOfProvider, fmtPrice } from "./model";
+import { BOOK_ORDER, bookOfProvider, fmtPrice, legLabel, teamsOf } from "./model";
 import { ScannerView } from "./scanners";
 import { SlipPanel } from "./slip";
 import { SlipProvider, useSlip } from "./slip-store";
@@ -229,14 +229,47 @@ function FanDuelFetch({ game, connected }: { game: ParlaySlateGame; connected: b
 function SlipBar({ onOpen, open }: { onOpen: () => void; open: boolean }) {
   const slip = useSlip();
   const n = slip.legs.length;
+  // Three states on a phone (Project Pocket): the bar, the bar with its legs listed above it while the owner keeps
+  // browsing markets (not modal), and the full review dialog.
+  const [peek, setPeek] = useState(false);
+  useEffect(() => {
+    if (n === 0) setPeek(false);
+  }, [n]);
   return (
-    <div className="fixed inset-x-0 bottom-[var(--tabbar-total)] z-40 border-t-2 border-ink bg-bg2 px-[var(--gutter)] pb-2 pt-2 lg:pb-[max(0.5rem,env(safe-area-inset-bottom))] xl:hidden" data-testid="slip-bar">
-      <button type="button" onClick={onOpen} aria-haspopup="dialog" aria-expanded={open} className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded bg-ink px-4 text-bg2" data-testid="slip-bar-open">
-        <span className="text-base font-bold">
-          Slip · {n} {n === 1 ? "leg" : "legs"}
-        </span>
-        <span className="text-sm font-semibold">{n ? "Review" : "Open"}</span>
-      </button>
+    <div className="fixed inset-x-0 bottom-[var(--tabbar-total)] z-40 border-t-2 border-ink bg-bg2 px-[var(--gutter)] pb-2 pt-2 lg:pb-[max(0.5rem,env(safe-area-inset-bottom))] xl:hidden" data-testid="slip-bar" data-peek={peek ? "1" : "0"}>
+      {peek && n > 0 && (
+        <ul id="slip-peek" aria-label="Legs on the slip" className="mb-2 max-h-[38dvh] divide-y divide-line overflow-y-auto overscroll-contain" data-testid="slip-peek">
+          {slip.legs.map((l) => {
+            const what = legLabel(l, teamsOf(l.game_label));
+            return (
+              <li key={l.key} className="flex min-h-[48px] items-center gap-3 py-1">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold text-ink">{l.player_name}</span>
+                  <span className="block truncate text-xs text-muted">
+                    {what}, {l.book}
+                  </span>
+                </span>
+                <button type="button" onClick={() => slip.remove(l.key)} aria-label={`Remove ${l.player_name} ${what}`} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-ink hover:bg-raised" data-testid="slip-peek-remove">
+                  <X className="h-5 w-5" aria-hidden />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="flex items-stretch gap-2">
+        {n > 0 && (
+          <button type="button" onClick={() => setPeek((v) => !v)} aria-expanded={peek} aria-controls="slip-peek" aria-label={peek ? "Hide the legs" : "Show the legs"} className="inline-flex min-h-[48px] w-12 shrink-0 items-center justify-center rounded border-2 border-ink bg-bg2 text-ink" data-testid="slip-peek-toggle">
+            {peek ? <ChevronDown className="h-5 w-5" aria-hidden /> : <ChevronUp className="h-5 w-5" aria-hidden />}
+          </button>
+        )}
+        <button type="button" onClick={onOpen} aria-haspopup="dialog" aria-expanded={open} className="flex min-h-[48px] min-w-0 flex-1 items-center justify-between gap-3 rounded bg-ink px-4 text-bg2" data-testid="slip-bar-open">
+          <span className="text-base font-bold">
+            Slip · {n} {n === 1 ? "leg" : "legs"}
+          </span>
+          <span className="text-sm font-semibold">{n ? "Review" : "Open"}</span>
+        </button>
+      </div>
     </div>
   );
 }
@@ -338,7 +371,7 @@ function Workspace() {
       </a>
       <Header />
       {/* phones and tablets: date and a game strip that stay at the top */}
-      <div className="sticky top-0 z-20 border-b border-line bg-bg2 xl:hidden" data-testid="pp-sticky">
+      <div className="sticky top-0 z-20 min-h-[109px] border-b border-line bg-bg2 md:min-h-[60px] xl:hidden" data-testid="pp-sticky">
         <div className="px-[var(--gutter)] py-0.5 md:hidden">
           <DateSelector />
         </div>
@@ -348,14 +381,14 @@ function Workspace() {
         <aside className="hidden overflow-y-auto border-r border-line bg-bg2 px-4 py-4 xl:block" aria-label="Games and books" data-testid="pp-left">
           {left}
         </aside>
-        <main id="main" tabIndex={-1} className="min-w-0 px-[var(--gutter)] pb-[calc(var(--tabbar-total)+6rem)] pt-4 focus:outline-none xl:overflow-y-auto xl:px-6 xl:pb-8" data-testid="pp-main">
+        <main id="main" tabIndex={-1} className="min-h-[100dvh] min-w-0 px-[var(--gutter)] pb-[calc(var(--tabbar-total)+6rem)] pt-4 focus:outline-none xl:min-h-0 xl:overflow-y-auto xl:px-6 xl:pb-8" data-testid="pp-main">
           <div className="flex items-end gap-4 border-b border-line">
             <Tabs items={VIEWS.map((v) => ({ id: v.id, label: v.label }))} value={view} onChange={(v) => setView(v === "markets" ? null : v)} label="Workspace" scroll size="sm" tight idBase="pp-view" className="min-w-0 flex-1 border-b-0" />
             <DLink href="/builder" className="link mb-2.5 hidden shrink-0 text-sm md:inline-flex lg:hidden">
               Research Builder
             </DLink>
           </div>
-          <div role="tabpanel" id={panelId("pp-view")} aria-labelledby={tabId("pp-view", view)} className="pt-4" data-testid="pp-view-panel">
+          <div role="tabpanel" id={panelId("pp-view")} aria-labelledby={tabId("pp-view", view)} className="min-h-[100dvh] pt-4 xl:min-h-0" data-testid="pp-view-panel">
             {view === "my_slips" ? content : slate.isPending ? <LoadingState label="Loading the slate" /> : slate.isError ? <ErrorState error={slate.error} onRetry={() => void slate.refetch()} title="Could not load the slate" /> : games.length === 0 ? <EmptyState title="No games on this date.">Pick another date with the date control.</EmptyState> : content}
           </div>
           {/* phones: book filters below the rows */}

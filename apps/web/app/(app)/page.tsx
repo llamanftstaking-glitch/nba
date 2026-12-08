@@ -108,7 +108,7 @@ function Hero({ date }: { date?: string }) {
 /** Top picks: the model estimate first, then the contract and the observed price. */
 function TopPicks({ picks, total, reason }: { picks: Selection[]; total: number; reason: string }) {
   return (
-    <section aria-labelledby="home-picks-h" data-testid="home-picks">
+    <section id="picks" className="scroll-mt-32" aria-labelledby="home-picks-h" data-testid="home-picks">
       <div className="flex items-baseline justify-between gap-3 border-b-2 border-ink pb-2">
         <h2 id="home-picks-h" className="h-section">
           Top picks
@@ -156,6 +156,14 @@ function TopPicks({ picks, total, reason }: { picks: Selection[]; total: number;
     </section>
   );
 }
+
+const HOME_JUMP: [string, string][] = [
+  ["picks", "Top picks"],
+  ["briefing", "Briefing"],
+  ["injuries", "Injuries"],
+  ["games", "Games"],
+  ["props", "Props and parlays"],
+];
 
 export default function OverviewPage() {
   const date = useSelectedDate();
@@ -207,6 +215,14 @@ export default function OverviewPage() {
             </DLink>
           </p>
         </div>
+        {/* Phones: Home is long, so its sections are one tap apart (Project Pocket). Sticks under the top bar. */}
+        <nav aria-label="On this page" className="no-scrollbar tab-fade sticky top-[calc(var(--bar-h)+env(safe-area-inset-top))] z-20 -mx-[var(--gutter)] mb-4 flex gap-x-1 overflow-x-auto border-b border-line bg-bg px-[var(--gutter)] lg:hidden" data-testid="home-jump">
+          {HOME_JUMP.map(([id, label]) => (
+            <a key={id} href={`#${id}`} className="inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap px-2.5 text-sm font-semibold text-muted first:pl-0 hover:text-ink">
+              {label}
+            </a>
+          ))}
+        </nav>
         <div className="grid gap-x-12 gap-y-8 xl:grid-cols-12">
           <div className="min-w-0 xl:col-span-7">
             <Hero date={date} />
@@ -233,7 +249,7 @@ export default function OverviewPage() {
       )}
 
       <div className="grid gap-x-12 gap-y-10 xl:grid-cols-12">
-        <section className="min-w-0 xl:col-span-5" aria-labelledby="home-brief-h" data-testid="home-briefing">
+        <section id="briefing" className="min-w-0 scroll-mt-32 xl:col-span-5" aria-labelledby="home-brief-h" data-testid="home-briefing">
           <SectionTitle
             right={
               <DLink href="/jarvis?tab=briefings" className={textLink}>
@@ -255,7 +271,7 @@ export default function OverviewPage() {
           </button>
           <p className="mt-2 text-sm text-faint">Opens the assistant with the question written. Nothing is sent until you send it.</p>
         </section>
-        <div className="min-w-0 xl:col-span-7">
+        <div id="injuries" className="min-w-0 scroll-mt-32 xl:col-span-7">
           <Panel
             title="Injury changes"
             right={
@@ -280,7 +296,7 @@ export default function OverviewPage() {
         </div>
       </div>
 
-      <section aria-label="Games on this slate">
+      <section id="games" className="scroll-mt-32" aria-label="Games on this slate">
         <SectionTitle
           right={
             <DLink href="/games" className={textLink}>
@@ -367,7 +383,7 @@ export default function OverviewPage() {
         </div>
       </section>
 
-      <div className="grid gap-x-12 gap-y-10 xl:grid-cols-2">
+      <div id="props" className="grid scroll-mt-32 gap-x-12 gap-y-10 xl:grid-cols-2">
         <Panel
           title="Player prop research"
           right={

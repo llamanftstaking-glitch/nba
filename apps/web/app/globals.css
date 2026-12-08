@@ -280,3 +280,30 @@ input[type="radio"] {
     border-color: CanvasText;
   }
 }
+
+/* Scrolling tab rows (ui/tabs.tsx): fade the trailing edge while there is more to the right. Touch layouts only;
+   a pointer layout has room for the row or shows it wrapped. */
+@media (max-width: 1023px) {
+  .tab-fade {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    padding-right: 28px;
+  }
+}
+
+/* Touch (Project Pocket): a 44px hit area without moving the layout. `.tap-y` pads a short link and takes the
+   padding back as negative margin; a label wrapping a checkbox is the target, so it is 44px tall and the box 20px. */
+@media (pointer: coarse) {
+  .tap-y {
+    padding-block: 12px;
+    margin-block: -12px;
+  }
+  label:has(> input[type="checkbox"]:not(.sr-only)) {
+    min-height: 44px;
+  }
+  input[type="checkbox"]:not(.sr-only) {
+    width: 20px;
+    height: 20px;
+  }
+}
+

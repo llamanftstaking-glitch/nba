@@ -266,7 +266,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <MilestoneWatcher />
 
-          <main id="main" tabIndex={-1} className="min-w-0 flex-1 pb-10 pt-4 focus:outline-none md:pt-7 lg:pb-16">
+          <main id="main" tabIndex={-1} className="min-h-[100dvh] min-w-0 flex-1 pb-10 pt-4 focus:outline-none md:pt-7 lg:pb-16">
             <div className={wrap}>
               {!exact && here && (
                 <nav aria-label="Breadcrumb" className="mb-3 text-sm text-muted" data-testid="breadcrumb">

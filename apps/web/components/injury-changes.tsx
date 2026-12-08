@@ -19,7 +19,7 @@ export function InjuryChangeList({ items, showGame = true }: { items: InjuryChan
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2 text-sm">
                 {c.player_id !== null ? (
-                  <DLink href={`/players/${c.player_id}`} className="hover:underline">
+                  <DLink href={`/players/${c.player_id}`} className="hover:underline tap-y">
                     {name}
                   </DLink>
                 ) : (
@@ -39,7 +39,7 @@ export function InjuryChangeList({ items, showGame = true }: { items: InjuryChan
               {showGame && (
                 <div className="text-sm text-soft">
                   {c.game_id && c.game_label ? (
-                    <DLink href={`/games/${encodeURIComponent(c.game_id)}`} className="hover:underline">
+                    <DLink href={`/games/${encodeURIComponent(c.game_id)}`} className="hover:underline tap-y">
                       {c.game_label}
                     </DLink>
                   ) : (

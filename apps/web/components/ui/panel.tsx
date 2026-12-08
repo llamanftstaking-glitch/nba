@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
+import { Clamp } from "./clamp";
 
 /** Retired brand mark. Kept as an export so older call sites compile; it renders nothing. */
 export function SlashMark(props: { className?: string }) {
@@ -52,7 +53,7 @@ export function PageHeader({ title, sub, right }: { title: string; sub?: ReactNo
     <div className="mb-5 flex flex-wrap items-end justify-between gap-x-8 gap-y-3 md:mb-6">
       <div className="min-w-0">
         <h1 className="h-page break-words">{title}</h1>
-        {sub && <p className="mt-2 max-w-[68ch] text-base text-muted">{sub}</p>}
+        {sub && <Clamp className="mt-2 max-w-[68ch] text-base text-muted">{sub}</Clamp>}
       </div>
       {right && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">{right}</div>}
     </div>

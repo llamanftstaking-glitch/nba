@@ -35,5 +35,6 @@ export function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|svg|ico|webp|txt|webmanifest)$).*)"],
+  // sw.js and offline.html carry no data and must load without a session (the offline page is shown when nothing else can be).
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|sw\\.js$|offline\\.html$|.*\\.(?:png|jpg|jpeg|svg|ico|webp|txt|webmanifest)$).*)"],
 };

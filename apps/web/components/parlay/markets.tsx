@@ -137,8 +137,13 @@ export function MarketRows({ players, game, books, category }: { players: Parlay
   const [open, setOpen] = useState<string | null>(null);
   const teams = { home: game.home.abbr, away: game.away.abbr };
   const cols = `minmax(176px,1.6fr) 92px ${books.map(() => "minmax(150px,1.1fr)").join(" ")} 116px 44px`;
+  // The narrowest the grid can be: its fixed and minimum tracks, the 12px gaps between them and the 8px side padding.
+  // From 768px the rows are a grid; where the column is narrower than this (tablets, and the middle column of the
+  // three-column layout) the grid scrolls sideways inside this region instead of being cut off by the page.
+  const minWidth = 176 + 92 + books.length * 150 + 116 + 44 + (books.length + 3) * 12 + 16;
   return (
-    <div data-testid="pp-rows">
+    <div data-testid="pp-rows" role="region" aria-label="Markets by book" tabIndex={0} className="relative md:overflow-x-auto md:focus-visible:outline md:focus-visible:outline-2 md:focus-visible:outline-ink">
+     <div className="md:min-w-[var(--minw)]" style={{ ["--minw" as string]: `${minWidth}px` }}>
       <div className="hidden items-end gap-x-3 border-b border-rule-2 bg-raised px-2 py-1.5 text-2xs font-semibold text-muted md:grid" style={{ gridTemplateColumns: cols }} aria-hidden>
         <span>Player</span>
         <span>Line</span>
@@ -220,6 +225,7 @@ export function MarketRows({ players, game, books, category }: { players: Parlay
           });
         })}
       </ul>
+     </div>
     </div>
   );
 }

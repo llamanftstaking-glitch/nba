@@ -345,7 +345,7 @@ export default function JarvisPage() {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b-2 border-ink pb-3" data-testid="jarvis-statusbar">
         <JarvisMark className="h-8 w-8" active={chat.streaming} />
         <h1 className="h-page">JARVIS</h1>
-        <JarvisPill state={pill} message={chat.error?.message ?? state.data?.message} showMessage className="min-w-0 flex-1" />
+        <JarvisPill state={pill} message={chat.error?.message ?? state.data?.message} showMessage className="min-w-0 flex-1 overflow-hidden max-[359px]:order-last max-[359px]:basis-full" />
         <div className="flex gap-1 lg:hidden">
           <button type="button" onClick={() => setHistoryOpen(true)} aria-label="History and commands" className="inline-flex h-11 w-11 items-center justify-center rounded text-ink hover:bg-raised" data-testid="jarvis-history-btn">
             <History className="h-5 w-5" aria-hidden />

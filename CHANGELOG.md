@@ -1,25 +1,38 @@
 # Changelog
 
-## Project Pocket milestone 1 — IN PROGRESS on `feature/project-pocket` (phone shell; NOT released, D-047)
-* Phone and tablet tab bar is now Home, Games, Builder (`/parlay-builder`), JARVIS, More
-  (`components/shell/bottom-nav.tsx`). A tab stays lit anywhere inside its section (`lib/pocket-nav.ts`). The Games
-  tab shows the live dot while a game is in progress. The desktop sidebar is unchanged.
-* More is a one-column sheet of every page that is not a tab (33), grouped Research, Games, Player Intelligence,
-  Knowledge, Market Watch, Performance, System, 48px rows. No URL added, removed or renamed.
-* The top bar is sticky at every width. On a phone the date control shows only on pages that read the slate date and
-  the scoreboard strip only on Home, Today's Games and the live pages.
-* The Parlay Builder carries the tab bar; its slip bar and the Research Builder drawer sit above it
-  (`--tabbar-total`). The tab bar steps aside while the on-screen keyboard is up.
-* JARVIS fills the space between the top bar and the tab bar (the 560px minimum height that pushed the composer under
-  the bar is gone).
-* Fixed at 320px wide, found in WebKit: the JARVIS page, the JARVIS composer row, the scoreboard strip's day buttons,
-  the Live Games day buttons and the player page status line each pushed the page wider than the screen.
-* New: `apps/web/e2e/mobile-audit.mjs` (rendered phone metrics and screenshots), `docs/mobile/` (audit, phone design
-  system, test report), "Mobile-first acceptance" in `CLAUDE.md`.
-* Documentation corrections: `HANDOFF.md` diagnostic commands used a service named `db` (it is `postgres`);
-  `DEPLOYMENT.md` still said NOT DEPLOYED.
-* Not in this milestone: JARVIS keyboard and composer behaviour, Home and Top Picks layout, the slip sheet, tables and
-  filters, service worker, measured Core Web Vitals (`docs/mobile/DESIGN-SYSTEM.md` section 7).
+## Project Pocket — phone experience (D-047). On `main`, NOT released to production
+Tested against the e2e mock in Chromium and WebKit emulation: smoke 3942 passed, 0 failed. Not verified on a physical
+phone or against the real backend. Details, numbers and what is still open: `docs/mobile/TEST-REPORT.md`.
+* **Navigation.** Phone and tablet tab bar is Home, Games, Builder (`/parlay-builder`), JARVIS, More
+  (`components/shell/bottom-nav.tsx`, `lib/pocket-nav.ts`). A tab stays lit across its section. More lists the other 33
+  pages in one column, grouped. The desktop sidebar and every URL are unchanged.
+* **Less chrome.** Sticky top bar; the date control only on pages that read the date; the scoreboard strip only on
+  Home, Today's Games and the live pages. At 390x844 the space used before a page's title went from 287px to 172px or
+  122px.
+* **JARVIS.** Fills the screen with the composer above the tab bar; on a touch keyboard Return is a new line and Send
+  sends; the thread follows an answer only while the reader is at the bottom; fits a 320px screen.
+* **Reading.** Page intros show two lines with "Read more" below 768px (`components/ui/clamp.tsx`); Home has a sticky
+  jump bar to its sections; scrolling tab rows fade at the edge.
+* **Builder.** The slip bar lists its legs in place (no dialog) with remove buttons, or opens the full review; the
+  market grid scrolls inside its own region on tablets instead of being cut off; the bar and the Research Builder
+  drawer sit above the tab bar.
+* **Filters.** `components/ui/filter-sheet.tsx`: one Filters button, a sheet with Reset and Apply, removable labels.
+  Used on Player Props.
+* **Touch.** 44px hit areas for checkboxes, short name links and short tabs; touch sizing for shared controls up to
+  1023px. Targets under 44px: 94 to 11 on phones, 711 to 98 at 768px.
+* **Installable app.** `public/sw.js` keeps only the app's own versioned files and an offline page and never handles
+  `/api/`; offline page; "Offline, not current" banner; install guide in Settings; the installed app opens on Home.
+* **Performance (lab, fixture data).** Charts load on demand; the server sends the top bar instead of "Loading…";
+  heights are reserved for late data. Home LCP 3.16 s to 2.35 s and CLS 0.30 to 0.00; Parlay Builder CLS 0.59 to 0.02;
+  script per page about 410 KB to about 255 KB.
+* **Fixed at 320px**, found in WebKit: the JARVIS page and composer, the scoreboard strip, the Live Games day buttons
+  and the player status line each pushed the page wider than the screen.
+* **Tooling and rules.** `apps/web/e2e/mobile-audit.mjs` and `lab-vitals.mjs`; `docs/mobile/`; "Mobile-first
+  acceptance" in `CLAUDE.md`; the smoke suite asserts the new tabs, the More list, the slip bar and the service worker.
+* **Documentation corrections.** `HANDOFF.md` diagnostics used a service named `db` (it is `postgres`); `DEPLOYMENT.md`
+  still said NOT DEPLOYED.
+* **Not built yet:** filter sheets on Kalshi, Minutes and Results; compact rows for wide tables; the slip outside the
+  builder; a step-by-step builder; swipe between games; wider search; copy control and history review in JARVIS.
 
 ## 0.11.0 — IN PROGRESS (ticket builder, Fetch FanDuel for all games; backend only, NOT released)
 * `POST /parlay/ticket/build` (signed-in, READ ONLY transaction): builds a research ticket from the latest edition's

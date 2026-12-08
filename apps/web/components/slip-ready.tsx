@@ -22,7 +22,7 @@ export function SlipReadyFilter({ value, onChange }: { value: SlipReady; onChang
       <legend className="mb-1 text-xs font-semibold text-muted">Slip-ready</legend>
       <div className="flex max-w-full flex-wrap overflow-hidden rounded border border-line-strong sm:inline-flex sm:flex-nowrap">
         {OPTIONS.map(([id, label], i) => (
-          <label key={id || "all"} className={cn("relative inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center whitespace-nowrap px-3 text-sm sm:flex-none md:min-h-[36px] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-4 has-[:focus-visible]:outline-ink", i > 0 && "border-l border-line-strong", value === id ? "bg-ink font-semibold text-bg2" : "bg-bg2 text-ink hover:bg-raised")}>
+          <label key={id || "all"} className={cn("relative inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center whitespace-nowrap px-3 text-sm sm:flex-none lg:min-h-[36px] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-4 has-[:focus-visible]:outline-ink", i > 0 && "border-l border-line-strong", value === id ? "bg-ink font-semibold text-bg2" : "bg-bg2 text-ink hover:bg-raised")}>
             <input type="radio" name="slip-ready" value={id} checked={value === id} onChange={() => onChange(id)} className="sr-only" data-testid={`slip-ready-${id || "all"}`} />
             {label}
           </label>

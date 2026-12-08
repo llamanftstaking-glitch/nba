@@ -16,7 +16,7 @@ const COLUMNS: Column<TeamListItem>[] = [
     header: "Team",
     primary: true,
     cell: (t) => (
-      <DLink href={`/teams/${t.id}`} className="inline-flex items-center gap-2 font-medium text-ink hover:underline">
+      <DLink href={`/teams/${t.id}`} className="inline-flex items-center gap-2 font-medium text-ink hover:underline tap-y">
         <TeamLogo team={t} size={22} />
         <span>{t.name}</span>
         <span className="num text-xs text-muted">{t.abbr}</span>

@@ -13,8 +13,8 @@ const VARIANTS: Record<Variant, string> = {
 
 // 44px touch targets on small screens, 36–40px on a pointer.
 const SIZES: Record<Size, string> = {
-  sm: "min-h-[44px] px-3.5 text-sm md:min-h-0 md:h-9 md:px-3",
-  md: "min-h-[44px] px-4 text-sm md:min-h-0 md:h-10",
+  sm: "min-h-[44px] px-3.5 text-sm lg:min-h-0 lg:h-9 lg:px-3",
+  md: "min-h-[44px] px-4 text-sm lg:min-h-0 lg:h-10",
 };
 
 export function Button({
@@ -39,5 +39,5 @@ export function Button({
 }
 
 export const linkButton =
-  "inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded border border-line-strong bg-bg2 px-3.5 text-sm font-semibold text-ink hover:border-ink hover:bg-raised md:min-h-0 md:h-9 md:px-3";
-export const textLink = "link inline-flex min-h-[44px] items-center gap-1 text-sm text-ink md:min-h-0";
+  "inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded border border-line-strong bg-bg2 px-3.5 text-sm font-semibold text-ink hover:border-ink hover:bg-raised lg:min-h-0 lg:h-9 lg:px-3";
+export const textLink = "link inline-flex min-h-[44px] items-center gap-1 text-sm text-ink lg:min-h-0";

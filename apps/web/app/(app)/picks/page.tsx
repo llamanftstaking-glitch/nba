@@ -1,5 +1,6 @@
 "use client";
 
+import { Clamp } from "@/components/ui/clamp";
 import { useState } from "react";
 import { ProbScaleKey } from "@/components/prob";
 import { SelectionHead, SelectionRow, SelectionsByGame } from "@/components/selection-row";
@@ -49,24 +50,27 @@ export default function PicksPage() {
   const meta = TABS.find((t) => t[0] === tab) ?? TABS[0];
 
   return (
-    <div className="space-y-9">
+    <div className="space-y-6 md:space-y-9">
       <PageHeader
         title="Top Picks"
         sub="One main line per player and stat, the line the market prices closest to even. Qualified picks the model puts at 55% or higher, best value over the price first, at most five per game. Other tabs page through every evaluated line."
         right={
-          q.data?.edition ? (
-            <p className="max-w-[44ch] text-sm text-muted">
-              <span className="slot mr-2 text-ink">Paper research only</span>
-              {titleCase(q.data.edition.kind)} edition v{q.data.edition.version}, published {fmtDateTimeET(q.data.edition.published_at) ?? "—"}.
-            </p>
-          ) : undefined
+          // Always present at a fixed minimum height: when the edition arrives nothing below it moves.
+          <p className="min-h-[2.75rem] max-w-[44ch] text-sm text-muted" data-testid="picks-edition">
+            <span className="slot mr-2 text-ink">Paper research only</span>
+            {q.data?.edition
+              ? `${titleCase(q.data.edition.kind)} edition v${q.data.edition.version}, published ${fmtDateTimeET(q.data.edition.published_at) ?? "—"}.`
+              : q.data
+                ? "No edition published for this date."
+                : "Reading the latest edition…"}
+          </p>
         }
       />
       <Tabs label="Selection view" scroll value={tab} onChange={(v) => { setTab(v); reset(); }} items={TABS.map(([id, label]) => ({ id, label, count: count(id) }))} />
       {(ranked || byStat) && (
         <div className="grid gap-1">
           <SlipReadyFilter value={slipReady} onChange={setSlipReady} />
-          <p className="max-w-[70ch] text-xs text-muted">Your slip-size floors applied to the model estimate: every leg of a 3–4 leg slip at 80% or more (78–79% only when the interval, evidence and sample clearly back it), every leg of a 6 leg slip at 90% or more. A floor is not a top-pick rule and not advice.</p>
+          <Clamp className="max-w-[70ch] text-xs text-muted">Your slip-size floors applied to the model estimate: every leg of a 3–4 leg slip at 80% or more (78–79% only when the interval, evidence and sample clearly back it), every leg of a 6 leg slip at 90% or more. A floor is not a top-pick rule and not advice.</Clamp>
         </div>
       )}
       {byStat ? (

@@ -119,11 +119,12 @@ is on).
 
 ### Installable app (PWA)
 
-`public/manifest.webmanifest` (name "GIZER NBA", `start_url` `/live`, `display: standalone`) and the PNG icons in
+`public/manifest.webmanifest` (name "GIZER NBA", `start_url` `/`, `display: standalone`) and the PNG icons in
 `public/icons/` make the app installable to a home screen; the root layout adds the iOS meta tags. **There is no
 service worker and no offline cache, on purpose: authenticated research data must never be stored by the browser
-for offline use.** D-047 (Project Pocket) permits one for static assets and an offline page only; it is not built
-yet, and it must never cache an API response or show a cached score or price as current. The manifest and icons are the only files served without a session.
+for offline use.** D-047 (Project Pocket) permits one for the app's own files and an offline page only:
+`public/sw.js` stores files under `/_next/static/` and `/offline.html`, never answers `/api/`, and shows the offline
+page when a page cannot be loaded. `components/pwa.tsx` registers it and shows an "Offline, not current" banner. The manifest and icons are the only files served without a session.
 
 The mock (`e2e/mock-api.mjs`) serves every live route with a scripted game, `FIX-G1`, moved with
 `POST /api/v1/__mock/live {"phase": 0-4, "stale": bool, "streamError": bool}` (0 scheduled, 1 live Q1, 2 halftime,
