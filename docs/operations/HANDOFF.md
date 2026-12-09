@@ -1,51 +1,36 @@
-# GIZER NBA — handoff (2026-12-08)
+# GIZER NBA — handoff (2026-12-09)
 
 For the Claude Code session on the owner's Mac taking over this build. Read `CLAUDE.md` first (its rules are not
 repeated here), then `PROJECT-STATE.md`. Status words are used as defined in `CLAUDE.md`.
 
-## 1. Where things are
+## 1. Where things are (updated 2026-12-09 02:30 ET by the cloud session)
 
 | Item | Status |
 |---|---|
-| `production` (Server M, https://nba.gizergroup.com) | `357370a` = 0.10.2. Pushed with all four GitHub checks green. **Deployment NOT VERIFIED** by the cloud session (it cannot sign in); `/api/v1/health/ready` answered ready |
-| `main` | `production` plus the 0.11.0 backend snapshot (ticket builder, fetch-all). IN PROGRESS: do not promote until the frontend exists and the smoke suite passes |
-| Injury report on production | **Stale since 2026-12-02 17:40 ET. Root cause NOT VERIFIED.** Every 12-07 record was `stale`, nothing qualified, Top Picks empty. See section 2 |
-| The Odds API key | Entered by the owner in Settings on 12-07 (0.10.1, D-045). FanDuel fetch on production NOT VERIFIED by us |
+| `production` = `main` | `aff264e`. All four GitHub checks green. Includes Project Pocket (D-047), the official NBA injury report (D-048), the ESPN host change and slower polling (D-049) and the 0.11.0 backend (ticket builder, fetch-all; no screens yet) |
+| Verified by the cloud session on `aff264e` | Backend 263 passed, lint clean, frontend typecheck and build clean. From a development machine: ESPN scoreboard answers on `site.web.api.espn.com`; the official injury report is read and stored. Production from outside: `/api/v1/health/ready` ready (database, worker, scheduler), `/login`, `/sw.js`, `/manifest.webmanifest` 200. Signed-in pages NOT VERIFIED by the cloud session |
+| Injury report | FIXED (D-048). Cause was ESPN's CDN refusing Server M on `site.api.espn.com` since 2026-12-02 |
+| The Odds API key | Entered by the owner in Settings on 12-07 (D-045). FanDuel fetch on production NOT VERIFIED |
 | Repository | Still public. Owner decided to make it private: follow `RUNBOOK.md` → "Private repository" BEFORE flipping it |
 
-## 2. First job on the Mac: why production stopped saving the injury report
+## 2. Things to watch (found 2026-12-09)
 
-This blocks everything (the risk officer holds every record back, the ticket builder abstains).
-
-What is known:
-* ESPN's `/injuries` answers normally (92 rows on 12-07) and the same code ingests it into a development database.
-* No code that touches injury ingestion changed between 11-30 and 12-07.
-* Editions kept publishing, so the worker and scheduler run. `job_edition` → `_refresh_inputs` swallows the agent-04
-  error on purpose (fail safe); `availability_watch` raises it.
-* 0.10.2 made the failure visible and removed two ways a single entry could drop a whole report (one malformed entry;
-  text longer than a column). Whether either was the cause is unknown.
-
-How to find it (owner signed in, or on the server):
-1. Home page warnings or `GET /api/v1/data-health` → `freshness[0].refresh.last_error` and `consecutive_failures`.
-2. Agents page → "Injury Intelligence Analyst" → Summary / error.
-3. On the server:
-   ```bash
-   cd /opt/gizer-nba && docker compose exec postgres psql -U gizer -d gizer_nba -c "select started_at, status, left(error,200) from agent_executions where agent like 'agent-04%' order by id desc limit 10"
-   ```
-   ```bash
-   cd /opt/gizer-nba && docker compose exec postgres psql -U gizer -d gizer_nba -c "select called_at, status, ok, left(error,120) from provider_calls where endpoint='/injuries' order by id desc limit 10"
-   ```
-   ```bash
-   cd /opt/gizer-nba && docker compose exec worker gizer run-job availability_watch
-   ```
-Read the error before changing anything. If ESPN refuses the server's address (HTTP 403), that is a provider access
-restriction: do not work around it without an owner decision (`CLAUDE.md`, GIZER LIVE rules apply in spirit).
+* **Overnight the official report lists every team as "NOT YET SUBMITTED"** (02:00 ET on 12-09: 26 teams, 0 players).
+  By D-048 those teams' players and games are held back until the team submits. Check what the 10:00 ET edition can
+  qualify; if morning editions are routinely empty, that is an owner decision (wait for submissions, or use ESPN's list
+  for teams that have not submitted), not something to loosen quietly.
+* **Ticket builder accepts legs the risk officer rejected as "Implausible difference vs market"** (seen on 12-08:
+  Champagnie PRA over 14.5 at +124). Such legs are probably model or data errors and should be excluded (hard rule) and
+  counted under `excluded`. `gizer/api_parlay.py::build_ticket`; add a test.
+* `/health/ready` lists `live` only when the live process beat within 120 s; with the 600 s idle poll (D-049) it is
+  usually absent between games. Cosmetic: nothing reads it as a failure.
+* Whether ESPN keeps answering the second host is NOT VERIFIED over time (D-049).
 
 ## 3. The build in progress: 0.11.0 (D-046)
 
 Owner's request: one tap to fetch FanDuel for every game, and a "Build ticket" that applies his rules.
 
-DONE (backend, on `main`, TESTED: see `CHANGELOG.md` for the suite count):
+DONE (backend, DEPLOYED with `aff264e`, TESTED: see `CHANGELOG.md` for the suite count):
 * `POST /api/v1/parlay/ticket/build` — `gizer/api_parlay.py::build_ticket`. Contract and rules:
   `docs/research/TICKET-BUILDER.md`.
 * `POST /api/v1/parlay/odds-api/refresh-all` — owner only; refuses before spending when credits do not cover every open
