@@ -121,3 +121,11 @@ DEPLOYED 2026-12-08 14:02 ET (`e0a7e74`) and VERIFIED on Server M: two games for
 loaded, 16 players from the 2:00 PM official injury report, ESPN scoreboard answering 200 on the new host, update
 edition v3 with 3,169 evaluated lines (413 standard, 462 watchlist, 2,294 rejected, none stale).
 
+
+## 2026-12-09: full audit of `124a4d2` (= production `aff264e` plus one docs commit)
+Report: `docs/operations/AUDIT-2026-12-09.md` (security and operations sections held outside the repository while it
+is public). Run and observed: backend 263 passed, lint clean, pip-audit and npm audit clean, frontend typecheck and
+build clean, browser smoke 3941 passed and 1 failed twice (JARVIS panel focus containment on the phone layout; the
+Mac's run on 12-08 recorded 0 failed). No critical finding. Fix first: the ticket builder admits risk-rejected and
+not-submitted legs (B1, live); the official injury report's game date is dropped and unmatched rows are ignored
+(B2-B4); quote freshness is per provider (B5). Nothing in the audit has been fixed yet.

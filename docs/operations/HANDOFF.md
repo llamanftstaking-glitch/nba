@@ -15,6 +15,9 @@ repeated here), then `PROJECT-STATE.md`. Status words are used as defined in `CL
 
 ## 2. Things to watch (found 2026-12-09)
 
+**Full audit: `docs/operations/AUDIT-2026-12-09.md`; start with its section 7 (order of work). The complete report
+with the security and operations sections is with the owner.**
+
 * **Overnight the official report lists every team as "NOT YET SUBMITTED"** (02:00 ET on 12-09: 26 teams, 0 players).
   By D-048 those teams' players and games are held back until the team submits. Check what the 10:00 ET edition can
   qualify; if morning editions are routinely empty, that is an owner decision (wait for submissions, or use ESPN's list
