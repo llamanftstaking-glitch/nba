@@ -205,6 +205,7 @@ class RawPayload(Base):
 class ProviderCall(Base):
     """One row per outbound provider request: the basis of the cost/quota dashboard."""
     __tablename__ = "provider_calls"
+    __table_args__ = (Index("ix_provider_calls_provider_ok_time", "provider", "ok", "called_at"),)
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     provider: Mapped[str] = mapped_column(String(24), index=True)
     endpoint: Mapped[str] = mapped_column(String(160))
@@ -259,7 +260,8 @@ class OddsSnapshot(Base):
     note: Mapped[str | None] = mapped_column(String(300))
     source_ref: Mapped[str | None] = mapped_column(String(300))
     created_by: Mapped[str | None] = mapped_column(String(160))
-    __table_args__ = (Index("ix_odds_game_market", "game_id", "market", "ingested_at"),)
+    __table_args__ = (Index("ix_odds_game_market", "game_id", "market", "ingested_at"),
+                      Index("ix_odds_provider_game", "provider", "game_id"))
 
 
 # ---------------------------------------------------------------- models and predictions
@@ -604,7 +606,9 @@ class MarketObservation(Base):
     source_ref: Mapped[str | None] = mapped_column(String(120))            # provider-side reference (ticker, athlete id)
     quote_snapshot_id: Mapped[int | None] = mapped_column(BigInteger)       # odds_snapshots row written from this observation
     __table_args__ = (Index("ix_market_obs_key", "provider", "provider_market_id", "side", "id"),
-                      Index("ix_market_obs_game_player", "game_id", "player_id", "stat"))
+                      Index("ix_market_obs_game_player", "game_id", "player_id", "stat"),
+                      Index("ix_market_obs_provider_time", "provider", "observed_at"),
+                      Index("ix_market_obs_game_key", "game_id", "provider", "provider_market_id", "side", "id"))
 
 
 class ParlaySlip(Base):

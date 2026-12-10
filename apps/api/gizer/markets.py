@@ -126,11 +126,18 @@ def latest_by_key(s, provider: str, market_ids: list[str]) -> dict[tuple[str, st
     return out
 
 
+# Open-market counts per game for the Parlay Builder slate: game id -> (monotonic time, {book: count}). Kept for a
+# minute in the API process (see api_parlay._latest_open_counts); a write in this process clears the game at once.
+OPEN_COUNTS_CACHE: dict[str, tuple[float, dict]] = {}
+
+
 def record(s, provider: str, rows: list[dict], now: datetime | None = None,
            heartbeat_hours: float = HEARTBEAT_HOURS) -> dict:
     """Append the rows that are new or changed (or due a heartbeat). Returns counts per change class and the
     stored rows keyed by (provider_market_id, side)."""
     now = now or utcnow()
+    for gid in {r.get("game_id") for r in rows}:
+        OPEN_COUNTS_CACHE.pop(gid, None)
     prev = latest_by_key(s, provider, [r["provider_market_id"] for r in rows])
     counts = {"new": 0, "price": 0, "threshold": 0, "status": 0, "same": 0, "unchanged": 0}
     stored: dict[tuple[str, str], MarketObservation] = {}

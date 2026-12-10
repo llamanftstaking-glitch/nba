@@ -58,7 +58,7 @@ class ScanContext:
         self.edition_of: dict[str, int] = {}
         self.sels: dict[str, list[Selection]] = {}
         for g in self.games:
-            eid = s.scalar(select(func.max(Selection.edition_id)).where(Selection.game_id == g.id, Selection.game_date == d))
+            eid = s.scalar(select(func.max(Selection.edition_id)).where(Selection.game_id == g.id))
             if eid is not None:
                 self.edition_of[g.id] = eid
                 self.sels[g.id] = list(s.scalars(select(Selection).where(Selection.game_id == g.id, Selection.edition_id == eid)))

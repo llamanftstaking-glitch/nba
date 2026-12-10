@@ -53,10 +53,12 @@ def _odds_api_connected() -> bool:
 
 
 def providers_status(s) -> list[dict]:
-    last_obs = dict(s.execute(select(MarketObservation.provider, func.max(MarketObservation.observed_at))
-                              .group_by(MarketObservation.provider)).all())
-    last_ok = dict(s.execute(select(ProviderCall.provider, func.max(ProviderCall.called_at)).where(ProviderCall.ok.is_(True))
-                             .group_by(ProviderCall.provider)).all())
+    # One index lookup per provider (ix_market_obs_provider_time, ix_provider_calls_provider_ok_time). A group-by
+    # over these tables read every row: seconds on each Parlay Builder load once they held millions.
+    names = ("kalshi", "espn_dk", "oddsapi")
+    last_obs = {n: s.scalar(select(func.max(MarketObservation.observed_at)).where(MarketObservation.provider == n)) for n in names}
+    last_ok = {n: s.scalar(select(func.max(ProviderCall.called_at)).where(ProviderCall.provider == n, ProviderCall.ok.is_(True)))
+               for n in names}
     dk_on = cfg.espn_enabled and cfg.espn_dk_enabled
     oa = _odds_api_connected()
     return [
@@ -76,15 +78,33 @@ def providers_status(s) -> list[dict]:
     ]
 
 
+_OPEN_COUNTS = MK.OPEN_COUNTS_CACHE
+_OPEN_COUNTS_TTL = 60.0   # seconds; observations are polled every few minutes, so a minute-old count is still current
+
+
 def _latest_open_counts(s, game_ids: list[str]) -> dict[tuple[str, str], int]:
-    if not game_ids:
-        return {}
-    rows = s.execute(text(
-        "select game_id, book, count(distinct provider_market_id) from ("
-        " select distinct on (provider, provider_market_id, side) game_id, book, provider_market_id, status"
-        " from market_observations where game_id = any(:g) order by provider, provider_market_id, side, id desc) x"
-        " where status = 'open' group by game_id, book"), {"g": list(game_ids)}).all()
-    return {(r[0], r[1]): int(r[2]) for r in rows}
+    """Open markets per (game, book), from the latest observation of each market side. Read one game at a time so the
+    index (game, provider, market, side, id) gives the rows already in order, and kept for a minute per game: this
+    runs on every Parlay Builder load and a game holds tens of thousands of observations."""
+    import time
+    out: dict[tuple[str, str], int] = {}
+    now = time.monotonic()
+    for gid in game_ids:
+        hit = _OPEN_COUNTS.get(gid)
+        if hit is None or now - hit[0] > _OPEN_COUNTS_TTL:
+            rows = s.execute(text(
+                "select book, count(distinct provider_market_id) from ("
+                " select distinct on (provider, provider_market_id, side) book, provider_market_id, status"
+                " from market_observations where game_id = :g order by provider, provider_market_id, side, id desc) x"
+                " where status = 'open' group by book"), {"g": gid}).all()
+            hit = (now, {r[0]: int(r[1]) for r in rows})
+            _OPEN_COUNTS[gid] = hit
+            if len(_OPEN_COUNTS) > 400:
+                for k in [k for k, v in _OPEN_COUNTS.items() if now - v[0] > _OPEN_COUNTS_TTL]:
+                    _OPEN_COUNTS.pop(k, None)
+        for book, n in hit[1].items():
+            out[(gid, book)] = n
+    return out
 
 
 def _team(t) -> dict:

@@ -22,7 +22,7 @@ def test_alembic_upgrade_builds_full_schema_and_is_idempotent():
     assert set(gdb.Base.metadata.tables) <= tables and "alembic_version" in tables
     with gdb.get_engine().connect() as c:
         trig = {r[0] for r in c.execute(text("select tgname from pg_trigger where not tgisinternal"))}
-        assert c.execute(text("select version_num from alembic_version")).scalar() == "0011_injury_game_date"
+        assert c.execute(text("select version_num from alembic_version")).scalar() == "0012_page_load_indexes"
         assert c.execute(text("select 1 from pg_indexes where indexname = 'ix_selections_game_edition'")).scalar() == 1
         assert c.execute(text("select 1 from pg_indexes where indexname = 'ix_kalshi_snapshots_ticker_id'")).scalar() == 1
     for t in gdb.IMMUTABLE_TABLES:

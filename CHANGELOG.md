@@ -1,5 +1,19 @@
 # Changelog
 
+## Page load time: Home and Parlay Builder. NOT released
+Measured on production data on 2026-12-10 (server-side, one request at a time, while an edition was being built):
+Home's data call 11 to 18 s, the Parlay Builder slate 8 to 9 s. Almost all of it was five queries.
+* "Latest edition of this game" carried a redundant date condition that made the database read the game's rows
+  instead of the last index entry: 0.7 s per game, 13 games on Home. Same query without it: under 1 ms.
+* "Last observation per provider" and "last successful call per provider" were group-bys over tables of 4.4 million
+  and more rows: now one index lookup per provider.
+* "Open markets per game and book" read every observation of every game on each load: now per game on a new index,
+  kept for one minute in the API process (cleared at once by a write in the same process).
+* Migration `0012_page_load_indexes`: four indexes (`market_observations` x2, `provider_calls`, `odds_snapshots`).
+  Writes to each table wait while its index is built.
+* Backend suite 284 passed. The effect on production is NOT VERIFIED until released; not yet looked at: Today's Games
+  (1.4 s), Results (2.7 s), the size of Home's answer (245 KB).
+
 ## 0.11.0 screens, first part, and the release gate in CI. DEPLOYED 2026-12-10 (`aecd7d1`)
 * Parlay Builder: owner-only **"Fetch FanDuel for all games"** beside the per-game fetch. Shows games fetched, credits
   used and left, and the server's note; disabled with the reason in visible text while FanDuel is not connected.

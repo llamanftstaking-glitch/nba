@@ -134,11 +134,12 @@ class View:
         self.inv_sel = {int(r[1]): r[2].get("reason") for r in inv if r[0] == "selection"}
         self.inv_combo = {r[1]: r[2].get("reason") for r in inv if r[0] == "combo"}
         # the forecast of record for each game is its latest evaluation (frozen at tipoff)
-        # one index lookup per game (ix_selections_game_edition); a group-by over the date scanned every edition's rows
+        # one index lookup per game (ix_selections_game_edition); a group-by over the date scanned every edition's rows.
+        # Only the game id is in the condition: a game id belongs to one date, and adding the date made the planner
+        # read the game's rows instead of the last index entry (0.7 s per game on production instead of under 1 ms).
         self.game_edition = {}
         for g in self.games:
-            eid = s.scalar(select(func.max(Selection.edition_id)).where(Selection.game_id == g.id,
-                                                                    Selection.game_date == d))
+            eid = s.scalar(select(func.max(Selection.edition_id)).where(Selection.game_id == g.id))
             if eid is not None:
                 self.game_edition[g.id] = eid
         self._sels = None
