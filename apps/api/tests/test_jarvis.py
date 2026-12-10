@@ -267,6 +267,48 @@ def test_every_read_tool_runs_against_stored_data(app, monkeypatch):
 
 
 # ------------------------------------------------------------------ conversation loop
+class DroppedStream(FakeStream):
+    """A stream that begins work (a thinking event, no text) and then fails."""
+
+    def __init__(self, error):
+        self.error = error
+
+    def __iter__(self):
+        yield SimpleNamespace(type="thinking", thinking="…")
+        raise self.error
+
+
+def test_a_stream_that_started_without_text_and_then_failed_is_counted_as_spent(fake, app):
+    """Audit S4: thinking and tool use arrive before any text and may be billed. Such a failure keeps the reservation
+    as spent and is not retried; a failure before any event is freed."""
+    import anthropic
+    import httpx
+    c = login(app)
+    req = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+
+    def last_usage():
+        with gdb.session_scope() as s:
+            u = s.scalar(select(gdb.AiUsage).order_by(gdb.AiUsage.id.desc()))
+            return u.status, u.actual_usd, u.reserved_usd
+
+    for err in (anthropic.APIConnectionError(request=req),
+                anthropic.APIStatusError("overloaded", response=httpx.Response(529, request=req), body=None)):
+        n = len(fake.requests)
+        fake.script = [DroppedStream(err)]
+        orig = fake.messages.stream
+        fake.messages.stream = lambda _o=orig, **kw: (fake.requests.append({}), fake.script.pop(0))[1]
+        try:
+            _, ev = ask(c, "What is on the slate?")
+        finally:
+            fake.messages.stream = orig
+        assert ev[-1]["type"] == "error" and len(fake.requests) == n + 1               # no second, also billable, attempt
+        status, actual, reserved = last_usage()
+        assert status == "assumed" and actual == reserved and reserved > 0
+    fake.script = [anthropic.APIStatusError("bad request", response=httpx.Response(400, request=req), body=None)]
+    _, ev = ask(c, "What is on the slate?")
+    assert ev[-1]["type"] == "error" and last_usage()[0] == "released"                 # nothing began: nothing is counted
+
+
 def test_chat_streams_runs_tools_persists_and_accounts_for_every_request(fake, app):
     c = login(app)
     fake.script = [resp([tool_use("get_daily_slate", {"date": SLATE.isoformat()}), tool_use("run_sql", {"q": "select 1"}, "tu_2")], stop="tool_use"),

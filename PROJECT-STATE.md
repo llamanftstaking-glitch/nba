@@ -142,3 +142,9 @@ injury source has a status line and a host refusal is an error. Backend 276 pass
 uptime monitor on Server M at `/api/v1/health/ready` and `/api/v1/health/data` (needs explicit approval: it is another
 system on that server).
 
+## 2026-12-10: audit fixes, part 3 (Mac session) — IMPLEMENTED, TESTED, NOT released
+Sign-in redirect guard, page security headers set by the web application, JARVIS budget counts a started stream that
+then fails. The policy has NOT been checked against production data (real image hosts): check the browser console on
+the first signed-in page load after release. The updater item from the same group waits for the owner to protect the
+`production` branch on GitHub.
+

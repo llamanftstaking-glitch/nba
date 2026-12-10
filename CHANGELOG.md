@@ -1,5 +1,15 @@
 # Changelog
 
+## Audit 2026-12-09 fixes, part 3: sign-in redirect, page headers, AI budget count. NOT released
+* The destination after sign-in is parsed and must be a path on this site; backslash and control-character forms are
+  refused (`apps/web/lib/safe-next.ts`, 18 cases in `e2e/safe-next.check.mjs`; checked in Chromium and WebKit).
+* Every page now sends its own Content-Security-Policy, frame, sniff, referrer and permissions headers from the web
+  application (`next.config.mjs`), whichever proxy is in front. All 46 routes rendered at 320 and 390 px in Chromium
+  and WebKit against the fixture API with the policy on: no blocked resource, no console error from the policy.
+* JARVIS budget: a request counts as started at the provider's first stream event (thinking and tool use come before
+  text), and a provider error after that keeps the reservation as spent instead of freeing it. One new test.
+* Backend suite 277 passed; frontend typecheck, lint and build clean.
+
 ## Audit 2026-12-09 fixes, part 2: something a monitor can read (O1, O2). NOT released
 * `/api/v1/health/ready` answers **503** (same body) unless the database answers and a worker and the scheduler have
   beaten within 120 s. It used to answer 200 "degraded". The body adds `processes` (live processes per role). The

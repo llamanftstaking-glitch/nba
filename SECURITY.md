@@ -10,7 +10,12 @@ probes. Public exposure requires a separate owner decision (licensing, age restr
 * **Authorization**: roles `owner` and `viewer`. Only the owner can create paper tickets, view operations, or pause jobs.
 * **CSRF**: per-session token required in `X-CSRF-Token` on every mutation, plus an Origin check.
 * **Rate limiting**: database-backed login limiter (8 failures / 15 min / client); per-process request limiter.
-* **Headers**: HSTS, `X-Frame-Options: DENY`, `nosniff`, restrictive CSP on API responses, `no-store`, `noindex`.
+* **Headers**: API responses: `X-Frame-Options: DENY`, `nosniff`, restrictive CSP, `no-store`. Pages (set by the web
+  application itself in `apps/web/next.config.mjs`, so they do not depend on the proxy): a Content-Security-Policy
+  (this site only; inline scripts and styles allowed because the framework needs them; images from this site and
+  ESPN's image host; `frame-ancestors 'none'`), `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, a
+  Permissions-Policy. HSTS and `noindex` come from the proxy.
+* **Sign-in redirect**: the `next` destination is parsed and must be a path on this site (`apps/web/lib/safe-next.ts`).
 * **Input validation**: pydantic on all bodies and bounded query parameters; uniform error envelope; stack traces never returned.
 * **Audit log**: logins, failed logins, ticket creation, pause/resume — append-only.
 * **Secrets**: only in `.env` on the server (git-ignored). `/settings` exposes booleans, never values. OpenAPI/docs are disabled in production.

@@ -428,8 +428,10 @@ def send(conversation_id: int, owner: str, text: str, mode: str = "standard", co
                                               cache_control={"type": "ephemeral"}, thinking={"type": "adaptive"},
                                               output_config={"effort": effort}) as stream:
                     for event in stream:
+                        # Any event means the provider began work (thinking and tool use arrive before any text) and
+                        # may bill for it: from here a failure counts the reservation as spent.
+                        started = True
                         if event.type == "text":
-                            started = True
                             yield {"type": "text", "delta": event.text}
                     response = stream.get_final_message()
                 cost = ai_budget.settle(uid, response.usage, getattr(response, "_request_id", None))
@@ -451,7 +453,7 @@ def send(conversation_id: int, owner: str, text: str, mode: str = "standard", co
                     yield fail("provider_unavailable", f"The AI provider is unavailable right now ({type(e).__name__}).", "provider_unavailable")
                     return
             except anthropic.APIStatusError as e:
-                ai_budget.release(uid, f"{e.status_code}")
+                (ai_budget.assume if started else ai_budget.release)(uid, f"{e.status_code}")
                 detail = " ".join(str(getattr(e, "message", "") or "").split())[:240]   # provider's own wording; never contains the key
                 yield fail("provider_error", f"The AI provider returned an error ({e.status_code}){': ' + detail if detail else ''}", "error")
                 return

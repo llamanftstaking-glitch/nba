@@ -6,12 +6,7 @@ import { api, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { DISCLAIMER } from "@/components/shell/disclaimer";
-
-function safeNext(raw: string | null): string {
-  // Only same-origin absolute paths are accepted as a post-login destination.
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/login")) return "/";
-  return raw;
-}
+import { safeNext } from "@/lib/safe-next";
 
 function LoginForm() {
   const sp = useSearchParams();
