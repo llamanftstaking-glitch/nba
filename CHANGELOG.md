@@ -11,8 +11,11 @@ Home's data call 11 to 18 s, the Parlay Builder slate 8 to 9 s. Almost all of it
   kept for one minute in the API process (cleared at once by a write in the same process).
 * Migration `0012_page_load_indexes`: four indexes (`market_observations` x2, `provider_calls`, `odds_snapshots`).
   Writes to each table wait while its index is built.
-* Backend suite 284 passed. The effect on production is NOT VERIFIED until released; not yet looked at: Today's Games
-  (1.4 s), Results (2.7 s), the size of Home's answer (245 KB).
+* Second part: each game card asked for every stored quote of its game as objects to find the latest ones (about
+  0.2 s per game); the database now returns only the latest per market, side, book and line. The ledger summary
+  (a 2,000-sample interval, computed ten times per Results load and once per Home load) is kept for an unchanged set
+  of tickets and settlements; the numbers are the same.
+* Backend suite 284 passed. Not yet looked at: the size of Home's answer (245 KB).
 
 ## 0.11.0 screens, first part, and the release gate in CI. DEPLOYED 2026-12-10 (`aecd7d1`)
 * Parlay Builder: owner-only **"Fetch FanDuel for all games"** beside the per-game fetch. Shows games fetched, credits

@@ -285,10 +285,14 @@ def game_card(v: View, g: Game, inj: dict[int, list[dict]], with_picks: bool = T
     picks = sorted([x for x in sels if x.rank_in_game and x.classification in QUALIFIED and x.id not in v.inv_sel],
                    key=lambda x: x.rank_in_game)
     env = ((ed.summary or {}).get("environments") or {}).get(g.id) if ed else None
-    qrows = s.scalars(select(OddsSnapshot).where(OddsSnapshot.game_id == g.id, OddsSnapshot.subject_type != "player")
-                      .order_by(OddsSnapshot.id.desc())).all()
-    # Latest quote per (market, side, book, line); then, where a book lists several thresholds (Kalshi), keep the
-    # main line: the threshold whose price is closest to even.
+    # Latest quote per (market, side, book, line), chosen by the database: reading every stored quote of the game as
+    # objects cost about 0.2 s per game on production (a game holds thousands of superseded quotes).
+    qrows = s.execute(text(
+        "select distinct on (market, side, book, line) market, side, book, line, price_american, ingested_at"
+        " from odds_snapshots where game_id = :g and subject_type <> 'player'"
+        " order by market, side, book, line, id desc"), {"g": g.id}).all()
+    # Then, where a book lists several thresholds (Kalshi), keep the main line: the threshold whose price is closest
+    # to even.
     latest: dict[tuple, OddsSnapshot] = {}
     for q in qrows:
         latest.setdefault((q.market, q.side, q.book, q.line), q)

@@ -323,7 +323,25 @@ def current_settlements(s, kind: str | None = None, filters=None) -> list[tuple[
 
 
 # ---------------------------------------------------------------- results
+_SUMMARY_MEMO: dict[tuple, dict] = {}
+
+
 def summarize(rows: list[tuple[PaperTicket, PaperSettlement | None]], seed: int = 7) -> dict:
+    """Summary of a set of tickets with their current settlements. The result depends only on which tickets and
+    which settlement rows are given (both tables are append-only and the resampling seed is fixed), so it is kept
+    by that identity: the 2,000-sample interval is not recomputed on every page load for an unchanged ledger."""
+    key = (seed, len(rows), hash(tuple((t.id, st.id if st else 0) for t, st in rows)))
+    hit = _SUMMARY_MEMO.get(key)
+    if hit is not None:
+        return dict(hit)
+    out = _summarize(rows, seed)
+    if len(_SUMMARY_MEMO) >= 128:
+        _SUMMARY_MEMO.clear()
+    _SUMMARY_MEMO[key] = out
+    return dict(out)
+
+
+def _summarize(rows: list[tuple[PaperTicket, PaperSettlement | None]], seed: int = 7) -> dict:
     n = len(rows)
     res = [st.result if st else "open" for _, st in rows]
     wins, losses = res.count("win"), res.count("loss")
