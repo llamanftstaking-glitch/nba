@@ -1,6 +1,6 @@
 # Project state
 
-_Last updated: 2026-12-10. Production = `aecd7d1` since 2026-12-10 15:15 ET: everything in the sections dated 2026-12-10 at the end is DEPLOYED. Handoff: `docs/operations/HANDOFF.md`._
+_Last updated: 2026-12-10. Production = `eddeb5c` since 2026-12-10 18:41 ET (audit fixes plus the page-load work in `CHANGELOG.md`): everything in the sections dated 2026-12-10 at the end is DEPLOYED. Handoff: `docs/operations/HANDOFF.md`._
 
 ## Status
 | Area | Status |

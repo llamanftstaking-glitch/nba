@@ -34,10 +34,15 @@ Home's data call 11 to 18 s, the Parlay Builder slate 8 to 9 s. Almost all of it
   price rows arrive every few seconds during games, so "kept until the data changes" was never true then, and the
   warmer rebuilt everything back to back in both API processes: Home 6.7 s, Today's Games 3 to 4 s, Player Props 17
   to 31 s, measured on production. The earlier measurements were taken before tip-off.
-* Sixth part, NOT released: in production a built result is served for up to 120 seconds even when newer rows
+* Sixth part, DEPLOYED 2026-12-10 18:41 ET (`eddeb5c`): in production a built result is served for up to 120 seconds even when newer rows
   exist; the warmer rebuilds at most once a minute; a signed-in person's own write (manual market, ticket, setting)
   moves a marker that makes every API process rebuild at once. What a page shows can be up to about two minutes
   behind the database; each price and score still carries its own observation time.
+* Measured after the sixth part on production, games in progress: Home 9 to 11 s on the first call in a fresh
+  process, then 0.7 to 0.8 s; Today's Games 1.3 to 1.6 s, then 0.1 to 0.2 s; the API container's processor idle
+  between warm-ups. Results, the Parlay Builder slate and Player Props were NOT re-measured: the measuring script (a
+  third copy of the application inside the API container) was stopped by the container's memory limit (1.46 GB, two
+  API processes use about 0.72 GB). No API process was stopped. Do not measure that way again; time real requests.
 * Backend suite 286 passed. Not yet looked at: the size of Home's answer (245 KB); times in a browser on a phone.
 
 ## 0.11.0 screens, first part, and the release gate in CI. DEPLOYED 2026-12-10 (`aecd7d1`)
