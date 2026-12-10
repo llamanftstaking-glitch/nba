@@ -1,6 +1,6 @@
 # Project state
 
-_Last updated: 2026-12-10. Production = `aff264e` (0.10.2, the 0.11.0 backend without screens, Project Pocket, D-048, D-049). `main` is ahead with the 2026-12-09 audit fixes, NOT released: see the sections dated 2026-12-10 at the end. Handoff: `docs/operations/HANDOFF.md`._
+_Last updated: 2026-12-10. Production = `aecd7d1` since 2026-12-10 15:15 ET: everything in the sections dated 2026-12-10 at the end is DEPLOYED. Handoff: `docs/operations/HANDOFF.md`._
 
 ## Status
 | Area | Status |
@@ -158,4 +158,13 @@ Two monitors added to the uptime monitor on Server M, alerting to the owner's ex
 fresh" (`/api/v1/health/data`, every 5 minutes, PAUSED: the route is not on production until the audit fixes are
 released; resume it in the monitor's screen after that release). On the released version `ready` still answers 200
 when a worker is down; it answers 503 only after the release.
+
+## 2026-12-10 15:15 ET: audit fixes DEPLOYED (`aecd7d1`, owner: "ship it")
+All six GitHub checks green before promotion. VERIFIED on Server M after the deploy: health ready and data fresh
+(both 200); migration at `0011_injury_game_date`; a new injury batch from the official report stored with game dates
+(12-10 and 12-11 lines kept apart, one team pending for 12-11); page security headers served on `/login`;
+`scripts/smoke.sh` passed; the first scheduled Odds API fetch ran (catch-up of the 14:40 job, all games fetched; 92
+credits used this month in total) and an update edition was published after it; both uptime monitors up.
+NOT VERIFIED: signed-in pages in a browser on production (images under the new page policy), a physical phone, the
+ticket builder gate (B1, cloud session, not in this release).
 

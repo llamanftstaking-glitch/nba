@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.11.0 screens, first part, and the release gate in CI. NOT released
+## 0.11.0 screens, first part, and the release gate in CI. DEPLOYED 2026-12-10 (`aecd7d1`)
 * Parlay Builder: owner-only **"Fetch FanDuel for all games"** beside the per-game fetch. Shows games fetched, credits
   used and left, and the server's note; disabled with the reason in visible text while FanDuel is not connected.
   The "Build ticket" panel is not built: it waits for the ticket-builder gate (audit B1, cloud session).
@@ -8,7 +8,7 @@
   job runs eslint and the sign-in redirect check; a job runs the updater's own tests. The updater still requires
   only `api`, `web`, `secrets`, `images` by name, and any failed check on a commit blocks its release.
 
-## Audit 2026-12-09 fixes, part 5: display and logic items (F1 to F13, B5, B6, B8, B10 to B12, B15 to B17, B19). NOT released
+## Audit 2026-12-09 fixes, part 5: display and logic items (F1 to F13, B5, B6, B8, B10 to B12, B15 to B17, B19). DEPLOYED 2026-12-10 (`aecd7d1`)
 Screens
 * **Prop drawer (F1).** The model probability is shown with the side, line and book it is an estimate of, and is
   not shown when the evaluated record's line is not the line quoted on the row.
@@ -50,7 +50,7 @@ Rules and data
 * Not done from the audit: B18 (one shared forbidden-vocabulary list), F14 (the list of small items), F15 (owner
   decision on the disclaimer wording), S5 to S14, O3 to O5 and O8 (server and owner).
 
-## Audit 2026-12-09 fixes, part 4: the updater's release gate. NOT released
+## Audit 2026-12-09 fixes, part 4: the updater's release gate. DEPLOYED 2026-12-10 (`aecd7d1`)
 * `scripts/auto-update.sh` deploys a commit only when it is already on `main` and when this project's four named
   checks (`api`, `web`, `secrets`, `images`; `GIZER_AU_REQUIRED_CHECKS`) are all present with conclusion `success`.
   Before, any commit on `production` whose checks (whatever they were) had all passed was deployed. A re-run of a
@@ -58,7 +58,7 @@ Rules and data
 * Updater tests: 92 passed in a Linux container (7 new). Protecting the `production` branch on GitHub is still the
   owner's action and is still needed: this script is the second safeguard, not the first.
 
-## Audit 2026-12-09 fixes, part 3: sign-in redirect, page headers, AI budget count. NOT released
+## Audit 2026-12-09 fixes, part 3: sign-in redirect, page headers, AI budget count. DEPLOYED 2026-12-10 (`aecd7d1`)
 * The destination after sign-in is parsed and must be a path on this site; backslash and control-character forms are
   refused (`apps/web/lib/safe-next.ts`, 18 cases in `e2e/safe-next.check.mjs`; checked in Chromium and WebKit).
 * Every page now sends its own Content-Security-Policy, frame, sniff, referrer and permissions headers from the web
@@ -68,7 +68,7 @@ Rules and data
   text), and a provider error after that keeps the reservation as spent instead of freeing it. One new test.
 * Backend suite 277 passed; frontend typecheck, lint and build clean.
 
-## Audit 2026-12-09 fixes, part 2: something a monitor can read (O1, O2). NOT released
+## Audit 2026-12-09 fixes, part 2: something a monitor can read (O1, O2). DEPLOYED 2026-12-10 (`aecd7d1`)
 * `/api/v1/health/ready` answers **503** (same body) unless the database answers and a worker and the scheduler have
   beaten within 120 s. It used to answer 200 "degraded". The body adds `processes` (live processes per role). The
   Operations Admin page reads the 503 body as an answer.
@@ -86,7 +86,7 @@ Rules and data
   line shows it. Checked against the live host on 2026-12-10: a missing file answers 403 with `AccessDenied` XML.
 * Tests: 4 new. Backend suite 276 passed, lint clean, frontend typecheck clean.
 
-## Audit 2026-12-09 fixes, part 1: one availability model (B2, B3, B4, B7, B9, B13, B14; D-050). NOT released
+## Audit 2026-12-09 fixes, part 1: one availability model (B2, B3, B4, B7, B9, B13, B14; D-050). DEPLOYED 2026-12-10 (`aecd7d1`)
 * **Game date kept (B2).** The official report prints today's and tomorrow's games together. Each stored line now
   carries its game date (migration `0011_injury_game_date`, a nullable column) and every reader asks for a date:
   `ingestion.latest_injuries(s, as_of, on=...)` and `ingestion.Availability`. Out tonight and Questionable tomorrow
