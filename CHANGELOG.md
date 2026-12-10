@@ -15,6 +15,11 @@ Home's data call 11 to 18 s, the Parlay Builder slate 8 to 9 s. Almost all of it
   0.2 s per game); the database now returns only the latest per market, side, book and line. The ledger summary
   (a 2,000-sample interval, computed ten times per Results load and once per Home load) is kept for an unchanged set
   of tickets and settlements; the numbers are the same.
+* Third part: Home read every paper ticket and settlement on each load to show one summary line; the summary is now
+  kept while the ledger is unchanged (newest ids, counts and times of both append-only tables).
+* Released so far: the first part only (`1d946e5`, 2026-12-10 16:06 ET). Measured after it on production, same
+  method: Parlay Builder slate 8 to 9 s down to under 0.1 s (3 s on the first call after a restart); Home 11 to 18 s
+  down to about 4.5 s, which the second and third parts address.
 * Backend suite 284 passed. Not yet looked at: the size of Home's answer (245 KB).
 
 ## 0.11.0 screens, first part, and the release gate in CI. DEPLOYED 2026-12-10 (`aecd7d1`)

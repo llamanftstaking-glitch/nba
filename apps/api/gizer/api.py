@@ -16,7 +16,7 @@ from . import modeling as M
 from .config import ET, get_settings
 from .db import (AgentExecution, Combo, Edition, Game, Heartbeat, InjurySnapshot, Job, ModelEvaluation, ModelVersion, ProviderCall,
                  OddsSnapshot, PaperSettlement, PaperTicket, Player, PlayerBox, Prediction, ResearchEvent, ResearchFinding, Selection, Team, get_setting, session_scope, set_setting, utcnow)
-from .ledger import ALL_ENGINES, LedgerError, create_ticket, exposure_report, results_report, summarize
+from .ledger import ALL_ENGINES, LedgerError, create_ticket, exposure_report, overall_summary, results_report
 from .research import (ENGINES, MARKET_STAT, QUALIFIED, RISK_POLICY, evaluate_combo, leg_summary, slip_tiers)
 from .providers import season_for_date
 from .security import (COOKIE, SECURITY_HEADERS, ApiError, Principal, RateLimiter, audit, client_ip, current_user,
@@ -572,9 +572,6 @@ def command_center(date: str | None = None):
         dates |= set(s.scalars(select(Game.game_date).where(
             Game.game_date >= ingestion.today_et() - timedelta(days=3),
             Game.game_date <= ingestion.today_et() + timedelta(days=7)).distinct()))
-        tick = list(s.scalars(select(PaperTicket)))
-        cur = {st.ticket_id: st for st in s.scalars(select(PaperSettlement).where(PaperSettlement.id.in_(
-            select(func.max(PaperSettlement.id)).group_by(PaperSettlement.ticket_id))))}
         ag = jobs.agents_status()
         changes = [c for e in v.editions for c in (e.changes or []) if c.get("type") == "injury"][-12:]
         last_ref = s.scalar(text("select max(called_at) from provider_calls where ok"))
@@ -589,7 +586,7 @@ def command_center(date: str | None = None):
             "high_confidence": hc,
             "injury_changes": [{"text": c["text"], "at": v.latest.published_at if v.latest else None} for c in changes],
             "latest_refresh_at": last_ref, "model_readiness": _model_readiness(s),
-            "paper_performance": summarize([(t, cur.get(t.id)) for t in tick]),
+            "paper_performance": overall_summary(s),
             "agents": {"ok": sum(a["status"] in ("ok", "abstained") for a in ag),
                        "failed": sum(a["status"] == "failed" for a in ag),
                        "never_run": sum(a["status"] == "never_run" for a in ag)},

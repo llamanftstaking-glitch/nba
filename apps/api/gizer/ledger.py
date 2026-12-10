@@ -324,6 +324,24 @@ def current_settlements(s, kind: str | None = None, filters=None) -> list[tuple[
 
 # ---------------------------------------------------------------- results
 _SUMMARY_MEMO: dict[tuple, dict] = {}
+_OVERALL: dict[str, tuple] = {}
+
+
+def overall_summary(s) -> dict:
+    """`summarize` over every paper ticket with its current settlement, for Home. Both tables are append-only, so the
+    newest ticket id and the newest settlement id identify the state of the ledger: while they are unchanged the
+    stored summary is returned without reading thousands of tickets again."""
+    state = (tuple(s.execute(select(func.max(PaperTicket.id), func.count(PaperTicket.id), func.max(PaperTicket.created_at))).one()),
+             tuple(s.execute(select(func.max(PaperSettlement.id), func.count(PaperSettlement.id), func.max(PaperSettlement.settled_at))).one()))
+    hit = _OVERALL.get("all")
+    if hit is not None and hit[0] == state:
+        return dict(hit[1])
+    tick = list(s.scalars(select(PaperTicket)))
+    cur = {st.ticket_id: st for st in s.scalars(select(PaperSettlement).where(PaperSettlement.id.in_(
+        select(func.max(PaperSettlement.id)).group_by(PaperSettlement.ticket_id))))}
+    out = summarize([(t, cur.get(t.id)) for t in tick])
+    _OVERALL["all"] = (state, out)
+    return dict(out)
 
 
 def summarize(rows: list[tuple[PaperTicket, PaperSettlement | None]], seed: int = 7) -> dict:
