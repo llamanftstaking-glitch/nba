@@ -32,8 +32,46 @@ jobs:
         with: { node-version: "22" }
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run lint
+      - run: node --experimental-strip-types e2e/safe-next.check.mjs
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=high
+  # The rendered checks: every page in a real browser against the fixture API (service worker, wording, phone
+  # widths, focus). Playwright is pinned and installed outside the project, as on a development machine.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults: { run: { working-directory: apps/web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: npm ci
+      - run: npm run build
+      - name: Browser (pinned)
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright@1.60.0
+          npx playwright install --with-deps chromium
+      - name: Smoke suite against the fixture API
+        env:
+          MOCK_API_PORT: "8010"
+          API_INTERNAL_URL: http://localhost:8010
+          BASE_URL: http://localhost:3100
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/pw/node_modules"
+          node e2e/mock-api.mjs > "$RUNNER_TEMP/mock.log" 2>&1 &
+          node node_modules/next/dist/bin/next start -p 3100 > "$RUNNER_TEMP/next.log" 2>&1 &
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://localhost:3100/login && break; sleep 1; done
+          node e2e/smoke.mjs | tee "$RUNNER_TEMP/smoke.log" | grep -E "^==|FAIL|Smoke result" || true
+          grep -q "Smoke result: [0-9]* passed, 0 failed" "$RUNNER_TEMP/smoke.log"
+  # The updater's own tests (pretend docker, real git): the script that deploys must not change untested.
+  updater:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/test-auto-update.sh
   secrets:
     runs-on: ubuntu-latest
     steps:
