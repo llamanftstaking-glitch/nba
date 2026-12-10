@@ -32,12 +32,31 @@ api = APIRouter(prefix="/api/v1", dependencies=[Depends(current_user)])
 _limiter = RateLimiter()
 
 
+_NO_BUMP_PREFIX = ("/api/v1/jarvis", "/api/v1/auth/")
+_NO_BUMP = {"/api/v1/process/check", "/api/v1/parlay/slip/evaluate", "/api/v1/parlay/ticket/build"}
+
+
+def _bump_caches() -> None:
+    try:
+        with session_scope() as s:
+            set_setting(s, "cache_bump", {"at": utcnow().isoformat()})
+    except Exception:   # the write itself succeeded; a missed marker only delays what the caches show
+        pass
+
+
 @app.middleware("http")
 async def _mw(request: Request, call_next):
     if not _limiter.allow(client_ip(request)):
         resp = JSONResponse({"error": {"code": "rate_limited", "message": "Too many requests."}}, status_code=429)
     else:
         resp = await call_next(request)
+        # Something a signed-in person did (a manual market, a ticket, a setting) must show at once in every API
+        # process, not after the read caches' time floor: a successful write moves the marker those caches check.
+        # Read-only POSTs (they only take a body) and the assistant's conversation do not.
+        p = request.url.path
+        if (request.method == "POST" and resp.status_code < 400 and p.startswith("/api/v1/")
+                and not p.startswith(_NO_BUMP_PREFIX) and p not in _NO_BUMP):
+            _bump_caches()
     for k, v in SECURITY_HEADERS.items():
         resp.headers.setdefault(k, v)
     return resp
@@ -89,22 +108,54 @@ def data_stamp(s) -> tuple:
         " (select max(id) from research_events), (select max(id) from lineup_snapshots), (select max(id) from injury_snapshots),"
         " (select count(*) from player_box), (select max(lineup_ingested_at) from games), (select max(id) from editions),"
         " (select string_agg(id || ':' || status, ',' order by id) from model_versions), (select max(id) from paper_tickets),"
-        " (select max(id) from paper_settlements), (select max(id) from kalshi_snapshots), (select max(id) from combos)")).one())
+        " (select max(id) from paper_settlements), (select max(id) from kalshi_snapshots), (select max(id) from combos),"
+        " (select value::text from settings where key = 'cache_bump')")).one())
 
 
-_STAMP_CACHE: dict[tuple, object] = {}
+_STAMP_CACHE: dict[tuple, tuple] = {}   # key -> (built at, data stamp, value)
+# While games are on, a price row arrives every few seconds, so "until the data changes" meant "never reused": every
+# page load rebuilt everything. In production a built result is served for up to this many seconds even when newer
+# rows exist; the background warmer rebuilds it about once a minute, so what a page shows is at most about two
+# minutes behind the database, and every price and score on it carries its own observation time. 0 elsewhere (tests
+# and development read their own writes at once).
+CACHE_FLOOR_S = 120.0 if cfg.env == "production" else 0.0
+_REBUILD = __import__("threading").local()   # the warmer sets .force in its own thread to rebuild despite the floor
+
+
+def cache_get(cache: dict, key: tuple, stamp: tuple):
+    """The cached value for `key` when it is still usable (same data, or younger than the floor), else None."""
+    import time
+    e = cache.get(key)
+    if e is None:
+        return None
+    if e[1] == stamp:
+        return e
+    # newer rows exist: still usable inside the floor, unless a person's own write moved the marker (last element of
+    # the stamp) or this is the warmer rebuilding
+    if not getattr(_REBUILD, "force", False) and e[1][-1] == stamp[-1] and time.monotonic() - e[0] < CACHE_FLOOR_S:
+        return e
+    return None
+    return None
+
+
+def cache_put(cache: dict, key: tuple, stamp: tuple, val, cap: int) -> None:
+    import time
+    cache.pop(key, None)
+    while len(cache) >= cap:
+        cache.pop(next(iter(cache)), None)
+    cache[key] = (time.monotonic(), stamp, val)
 
 
 def stamp_cached(s, key: tuple, build):
-    """Reuse a deterministic read-side result until the data it was built from changes (see data_stamp).
-    Callers must not mutate the returned value."""
-    ck = (*key, data_stamp(s))
-    if ck not in _STAMP_CACHE:
+    """Reuse a deterministic read-side result until the data it was built from changes (see data_stamp), and in
+    production for at least CACHE_FLOOR_S. Callers must not mutate the returned value."""
+    stamp = data_stamp(s)
+    e = cache_get(_STAMP_CACHE, key, stamp)
+    if e is None:
         val = build()
-        while len(_STAMP_CACHE) >= 48:
-            _STAMP_CACHE.pop(next(iter(_STAMP_CACHE)), None)
-        _STAMP_CACHE[ck] = val
-    return _STAMP_CACHE[ck]
+        cache_put(_STAMP_CACHE, key, stamp, val, 48)
+        return val
+    return e[2]
 
 
 def clear_caches() -> None:
@@ -1336,24 +1387,35 @@ def warm_read_caches() -> bool:
     The results (selections of record, the player-props table) are reused until any research table changes, which on
     a game day is every few minutes; without this the next person to open a page paid for the rebuild."""
     from . import api_v3 as v3
+    import time
     with session_scope() as s:
         stamp = data_stamp(s)
         if _WARM.get("stamp") == stamp:
             return False
-        v = View(s, ingestion.today_et())
-        v.selections()
-        v3.prop_rows(s, v)
-        _WARM["stamp"] = stamp
-    # the two slate screens and the paper results, through the same functions the routes use
-    for build in (lambda: command_center(None), lambda: games_list(None), lambda: results(limit=50, offset=0)):
+        # At most one rebuild a minute, however fast rows arrive: the rebuild is the expensive part, and running it
+        # back to back would take the processor from the page loads it exists to speed up.
+        if time.monotonic() - _WARM.get("at", -1e9) < WARM_MIN_GAP_S:
+            return False
+        _WARM["at"] = time.monotonic()
+        _REBUILD.force = True
         try:
-            build()
-        except Exception:   # one screen failing to warm must not stop the others
-            pass
+            v = View(s, ingestion.today_et())
+            v.selections()
+            v3.prop_rows(s, v)
+            # the two slate screens and the paper results, through the same functions the routes use
+            for build in (lambda: command_center(None), lambda: games_list(None), lambda: results(limit=50, offset=0)):
+                try:
+                    build()
+                except Exception:   # one screen failing to warm must not stop the others
+                    pass
+        finally:
+            _REBUILD.force = False
+        _WARM["stamp"] = stamp
     return True
 
 
 _WARM: dict = {}
+WARM_MIN_GAP_S = 60.0 if cfg.env == "production" else 0.0
 
 
 def _warm_loop(interval: float = 30.0) -> None:

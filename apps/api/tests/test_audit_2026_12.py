@@ -107,3 +107,26 @@ def test_read_cache_warmer_builds_once_per_data_state(monkeypatch):
     assert api.warm_read_caches() is False and calls == ["sel", "props"]          # nothing changed: nothing rebuilt
     stamp["v"] = (2,)
     assert api.warm_read_caches() is True and len(calls) == 4
+
+
+def test_read_cache_floor_serves_a_built_result_until_the_floor_a_write_or_the_warmer(monkeypatch):
+    """Load time 2026-12-10. During games a price row arrives every few seconds: a built result is served for a time
+    floor in production. A person's own write (the marker, last element of the stamp) and the warmer still rebuild."""
+    from gizer import api
+    cache = {}
+    monkeypatch.setattr(api, "CACHE_FLOOR_S", 120.0)
+    api.cache_put(cache, ("k",), (1, "m1"), "v1", 4)
+    assert api.cache_get(cache, ("k",), (1, "m1"))[2] == "v1"              # same data
+    assert api.cache_get(cache, ("k",), (2, "m1"))[2] == "v1"              # newer price rows, inside the floor
+    assert api.cache_get(cache, ("k",), (2, "m2")) is None                 # the owner wrote something: rebuild now
+    api._REBUILD.force = True
+    try:
+        assert api.cache_get(cache, ("k",), (2, "m1")) is None             # the warmer rebuilds despite the floor
+        assert api.cache_get(cache, ("k",), (1, "m1"))[2] == "v1"          # ... but not when nothing changed
+    finally:
+        api._REBUILD.force = False
+    monkeypatch.setattr(api, "CACHE_FLOOR_S", 0.0)
+    assert api.cache_get(cache, ("k",), (2, "m1")) is None                 # no floor outside production
+    for i in range(6):
+        api.cache_put(cache, ("k", i), (1, "m1"), i, 4)
+    assert len(cache) == 4

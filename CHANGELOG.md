@@ -30,7 +30,15 @@ Home's data call 11 to 18 s, the Parlay Builder slate 8 to 9 s. Almost all of it
   built and 3.9 s to build (was 9 to 17), Today's Games 0.9 to 1.3 s, Results 1.4 to 1.6 s.
 * Fifth part, NOT released: the slate's game cards (Home, Today's Games) and the Results report are kept while the
   data they are built from is unchanged, and the warmer rebuilds them in the background when it changes.
-* Backend suite 285 passed. Not yet looked at: the size of Home's answer (245 KB); times in a browser on a phone.
+* **Regression found after releasing the fifth part (2026-12-10 17:59 ET, `2e57ecd`), with games in progress.** New
+  price rows arrive every few seconds during games, so "kept until the data changes" was never true then, and the
+  warmer rebuilt everything back to back in both API processes: Home 6.7 s, Today's Games 3 to 4 s, Player Props 17
+  to 31 s, measured on production. The earlier measurements were taken before tip-off.
+* Sixth part, NOT released: in production a built result is served for up to 120 seconds even when newer rows
+  exist; the warmer rebuilds at most once a minute; a signed-in person's own write (manual market, ticket, setting)
+  moves a marker that makes every API process rebuild at once. What a page shows can be up to about two minutes
+  behind the database; each price and score still carries its own observation time.
+* Backend suite 286 passed. Not yet looked at: the size of Home's answer (245 KB); times in a browser on a phone.
 
 ## 0.11.0 screens, first part, and the release gate in CI. DEPLOYED 2026-12-10 (`aecd7d1`)
 * Parlay Builder: owner-only **"Fetch FanDuel for all games"** beside the per-game fetch. Shows games fetched, credits

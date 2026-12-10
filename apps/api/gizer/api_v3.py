@@ -117,14 +117,14 @@ _PROP_CACHE: dict[tuple, list] = {}
 
 def prop_rows(s, v: View, game_id: str | None = None, player_id: int | None = None) -> list[dict]:
     """Player-prop rows for a date. The result is reused until any underlying table changes (see data_stamp)."""
-    from .api import data_stamp
-    ck = (v.date, game_id, player_id, data_stamp(s))
-    hit = _PROP_CACHE.get(ck)
-    if hit is None:
+    from .api import cache_get, cache_put, data_stamp
+    ck, stamp = (v.date, game_id, player_id), data_stamp(s)
+    e = cache_get(_PROP_CACHE, ck, stamp)
+    if e is None:
         hit = _prop_rows(s, v, game_id, player_id)
-        while len(_PROP_CACHE) >= 6:   # each entry is a whole slate; old data states are of no further use
-            _PROP_CACHE.pop(next(iter(_PROP_CACHE)), None)
-        _PROP_CACHE[ck] = hit
+        cache_put(_PROP_CACHE, ck, stamp, hit, 12)   # a whole slate each; one entry per date / game / player asked for
+    else:
+        hit = e[2]
     return [dict(r) for r in hit]
 
 
