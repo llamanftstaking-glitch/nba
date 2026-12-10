@@ -152,3 +152,10 @@ the first signed-in page load after release. The updater item from the same grou
 The updater refuses a commit that is not on `main` and requires the four named checks. Owner action still needed:
 protect the `production` branch on GitHub.
 
+## 2026-12-10: uptime monitors (owner: "go")
+Two monitors added to the uptime monitor on Server M, alerting to the owner's existing Telegram channel:
+"GIZER NBA: services ready" (`/api/v1/health/ready`, every 2 minutes, active; VERIFIED up) and "GIZER NBA: data
+fresh" (`/api/v1/health/data`, every 5 minutes, PAUSED: the route is not on production until the audit fixes are
+released; resume it in the monitor's screen after that release). On the released version `ready` still answers 200
+when a worker is down; it answers 503 only after the release.
+
