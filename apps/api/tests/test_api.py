@@ -41,7 +41,7 @@ def login(app, email="owner@test.local", pw="correct horse battery"):
 
 
 PROTECTED = ["/command-center", "/games", "/selections", "/combos", "/editions", "/paper/tickets", "/results", "/exposure",
-             "/players", "/teams", "/injuries", "/models", "/backtests", "/research-lab", "/agents", "/data-health",
+             "/players", "/teams", "/injuries", "/models", "/backtests", "/research-lab", "/agents", "/data-health", "/admin/freshness",
              "/operations", "/settings", "/auth/me"]
 
 
@@ -50,7 +50,45 @@ def test_health_is_public_and_minimal(app):
     assert c.get("/api/v1/health").json() == {"status": "ok"}
     r = c.get("/api/v1/health/ready")
     assert r.json()["checks"]["database"] is True and r.json()["status"] == "degraded"  # no worker heartbeat: reported honestly
-    assert set(r.json()) == {"status", "checks"}
+    assert set(r.json()) == {"status", "checks", "processes"}
+    assert r.status_code == 503                      # a dead worker is a failure a monitor can see (audit O1)
+
+
+def test_ready_needs_fresh_heartbeats_and_can_ignore_those_from_before_a_release(app):
+    """Audit O1 and O2: 200 only with a worker and a scheduler beating; `since` ignores beats older than a release start."""
+    from datetime import timedelta
+    from gizer import db as gdb
+    c = TestClient(app)
+    now = gdb.utcnow()
+    with gdb.session_scope() as s:
+        for w, role in (("t-worker", "worker"), ("t-sched", "scheduler")):
+            s.add(gdb.Heartbeat(worker=w, role=role, beat_at=now - timedelta(seconds=30), info={}))
+    try:
+        r = c.get("/api/v1/health/ready")
+        assert r.status_code == 200 and r.json()["status"] == "ready" and r.json()["processes"] == {"worker": 1, "scheduler": 1}
+        r = c.get("/api/v1/health/ready", params={"since": now.timestamp() - 5})     # the release started after those beats
+        assert r.status_code == 503 and r.json()["checks"] == {"database": True, "worker": False, "scheduler": False}
+        assert c.get("/api/v1/health/ready", params={"since": now.timestamp() - 60}).status_code == 200
+    finally:
+        with gdb.session_scope() as s:
+            for w in ("t-worker", "t-sched"):
+                s.delete(s.get(gdb.Heartbeat, w))
+
+
+def test_data_freshness_is_a_status_code_for_a_monitor_and_figures_for_the_owner(app):
+    """Audit O1: `/health/data` is public and says only yes or no per check; the figures need the owner."""
+    c = TestClient(app)
+    r = c.get("/api/v1/health/data")
+    body = r.json()
+    assert set(body) == {"status", "checks"} and set(body["checks"]) == {"injury_report", "edition", "schedule_source", "jobs", "disk"}
+    assert all(isinstance(v, bool) for v in body["checks"].values())
+    assert (r.status_code, body["status"]) == ((200, "fresh") if all(body["checks"].values()) else (503, "stale"))
+    assert c.get("/api/v1/admin/freshness").status_code == 401
+    from gizer import db as gdb
+    from gizer.api import data_freshness
+    with gdb.session_scope() as s:
+        f = data_freshness(s)
+    assert set(f) == {"ok", "checks", "detail"} and "injury_age_hours" in f["detail"] and f["checks"] == body["checks"]
 
 
 @pytest.mark.parametrize("path", PROTECTED)
@@ -234,7 +272,7 @@ def test_remaining_read_endpoints_return_contract_shapes(app):
     assert c.get("/api/v1/backtests").json()["items"] and c.get("/api/v1/research-lab").json()["correlation"]["pairs"]
     assert len(c.get("/api/v1/agents").json()["items"]) == 18
     dh = c.get("/api/v1/data-health").json()
-    assert {p["provider"] for p in dh["providers"]} == {"kalshi", "pbpstats", "espn", "espn_dk", "oddsapi"}
+    assert {p["provider"] for p in dh["providers"]} == {"kalshi", "pbpstats", "espn", "nba_official", "espn_dk", "oddsapi"}
     assert next(p for p in dh["providers"] if p["provider"] == "oddsapi")["status"] == "not_configured"
     st = c.get("/api/v1/settings").json()
     assert st["timezone"] == "America/New_York" and st["risk_policy"]["version"]

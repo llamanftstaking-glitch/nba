@@ -144,10 +144,14 @@ else:
 
   local port; port="$( (grep -E '^GIZER_WEB_PORT=' .env 2>/dev/null || true) | cut -d= -f2)"; port="${port:-3410}"
   local health="${GIZER_AU_HEALTH_URL:-http://127.0.0.1:${port}/api/v1/health/ready}"
+  # `since` makes the application count only worker and scheduler heartbeats written after this start, so a process
+  # that dies on start cannot pass on a heartbeat left by the version it replaced (audit 2026-12-09, O2). A version
+  # that predates the parameter ignores it.
+  local started
   ready() {
     local i
     for i in $(seq 1 "${GIZER_AU_HEALTH_TRIES:-60}"); do
-      curl -fsS -m 8 "$health" 2>/dev/null | grep -q '"status":"ready"' && return 0
+      curl -fsS -m 8 "${health}?since=${started}" 2>/dev/null | grep -q '"status":"ready"' && return 0
       sleep "${GIZER_AU_HEALTH_SLEEP:-5}"
     done
     return 1
@@ -155,6 +159,7 @@ else:
   # gi_up pulls the two images CI pushed for that commit and starts them without building; when it cannot,
   # it logs the reason and runs `docker compose up -d --build` exactly as before.
   local GI_OUT="$LOG"
+  started="$(date +%s)"
   if gi_up "$new" && ready; then
     log "deployed ${new:0:7}: application is ready (images $GI_PATH)"
     echo "$GI_PATH ${new:0:7} $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$STATE/images"
@@ -163,6 +168,7 @@ else:
     log "release ${new:0:7} did not become ready; restoring previous version ${cur:0:7}"
     echo "$new" > "$STATE/failed"
     git reset -q --hard "$cur"
+    started="$(date +%s)"
     if gi_up "$cur" && ready; then
       log "rolled back to ${cur:0:7}: application is ready (images $GI_PATH; database migrations are not reversed)"
     else

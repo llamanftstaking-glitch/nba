@@ -2,7 +2,7 @@
 login/logout, saving virtual paper tickets and the owner's pause switch."""
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -14,7 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import ingestion, jobs
 from . import modeling as M
 from .config import ET, get_settings
-from .db import (AgentExecution, Combo, Edition, Game, Heartbeat, InjurySnapshot, ModelEvaluation, ModelVersion,
+from .db import (AgentExecution, Combo, Edition, Game, Heartbeat, InjurySnapshot, Job, ModelEvaluation, ModelVersion, ProviderCall,
                  OddsSnapshot, PaperSettlement, PaperTicket, Player, PlayerBox, Prediction, ResearchEvent, ResearchFinding, Selection, Team, get_setting, session_scope, set_setting, utcnow)
 from .ledger import ALL_ENGINES, LedgerError, create_ticket, exposure_report, results_report, summarize
 from .research import (ENGINES, MARKET_STAT, QUALIFIED, RISK_POLICY, evaluate_combo, leg_summary, slip_tiers)
@@ -363,22 +363,79 @@ def health():
 
 
 @pub.get("/health/ready")
-def ready(response: Response):
+def ready(response: Response, since: float | None = Query(None, ge=0)):
+    """200 only when the database answers and a worker and the scheduler have beaten within 120 s; otherwise 503 with
+    the same body, so a monitor that reads only the status code sees a dead worker. `since` (epoch seconds) counts
+    only heartbeats written at or after that moment: the updater passes the time a release started, so a process
+    that died on start cannot pass on a beat left by the version it replaced."""
     checks = {"database": False, "worker": False, "scheduler": False}
+    alive: dict[str, int] = {}
     try:
         with session_scope() as s:
             s.execute(text("select 1"))
             checks["database"] = True
             now = utcnow()
+            floor = datetime.fromtimestamp(since, timezone.utc) if since is not None else None
             for h in s.scalars(select(Heartbeat)):
-                if (now - h.beat_at).total_seconds() < 120:
+                if (now - h.beat_at).total_seconds() < 120 and (floor is None or h.beat_at >= floor):
                     checks[h.role] = True
+                    alive[h.role] = alive.get(h.role, 0) + 1
     except Exception:
         pass
     ok = all(checks.values())
-    if not checks["database"]:
+    if not ok:
         response.status_code = 503
-    return {"status": "ready" if ok else "degraded", "checks": checks}
+    return {"status": "ready" if ok else "degraded", "checks": checks, "processes": alive}
+
+
+def data_freshness(s) -> dict:
+    """What a person would want to be told about before the owner notices an empty page. Each check is a plain yes or
+    no computed from stored rows; nothing is estimated."""
+    import shutil
+    now = utcnow()
+    today = ingestion.today_et()
+    inj_at = s.scalar(select(func.max(InjurySnapshot.ingested_at)))
+    inj_age = None if inj_at is None else (now - inj_at).total_seconds() / 3600
+    slate = s.scalar(select(func.count()).select_from(Game).where(Game.game_date == today))
+    played = s.scalar(select(func.count()).select_from(Game).where(Game.game_date >= today - timedelta(days=1), Game.game_date <= today))
+    last_ed = s.scalar(select(func.max(Edition.published_at)))
+    ed_age = None if last_ed is None else (now - last_ed).total_seconds() / 3600
+    dead = int(s.scalar(select(func.count()).select_from(Job).where(Job.status == "dead", func.coalesce(Job.finished_at, Job.created_at) >= now - timedelta(hours=24))) or 0)
+    try:
+        du = shutil.disk_usage("/")
+        free_pct = round(100 * du.free / du.total, 1)
+    except OSError:
+        free_pct = None
+    sched = s.scalar(select(func.max(ProviderCall.called_at)).where(ProviderCall.provider.in_(("espn", "oddsapi")), ProviderCall.ok.is_(True)))
+    sched_age = None if sched is None else (now - sched).total_seconds() / 3600
+    checks = {
+        "injury_report": inj_age is not None and inj_age <= RISK_POLICY["max_injury_age_hours"],
+        # an edition is expected within 26 hours whenever a game is scheduled today or was yesterday
+        "edition": not played or (ed_age is not None and ed_age <= 26),
+        "schedule_source": sched_age is not None and sched_age <= 26,
+        "jobs": dead == 0,
+        "disk": free_pct is None or free_pct >= 10,
+    }
+    return {"ok": all(checks.values()), "checks": checks,
+            "detail": {"injury_snapshot_at": inj_at, "injury_age_hours": None if inj_age is None else round(inj_age, 1),
+                       "games_today": int(slate or 0), "last_edition_at": last_ed,
+                       "last_edition_age_hours": None if ed_age is None else round(ed_age, 1),
+                       "schedule_source_last_success_at": sched, "dead_letter_jobs_24h": dead, "disk_free_percent": free_pct}}
+
+
+@pub.get("/health/data")
+def health_data(response: Response):
+    """For an uptime monitor: 200 when every freshness check passes, 503 otherwise. Unauthenticated, so the body is
+    only the list of yes/no checks; the figures behind them are on the owner-only route below."""
+    try:
+        with session_scope() as s:
+            f = data_freshness(s)
+    except Exception:
+        response.status_code = 503
+        return {"status": "unknown", "checks": {}}
+    if not f["ok"]:
+        response.status_code = 503
+    return {"status": "fresh" if f["ok"] else "stale", "checks": f["checks"]}
 
 
 class LoginBody(BaseModel):
@@ -1155,6 +1212,13 @@ def research_lab():
 @api.get("/agents")
 def agents():
     return {"items": jobs.agents_status()}
+
+
+@api.get("/admin/freshness")
+def admin_freshness(_: Principal = Depends(require_owner)):
+    """The figures behind `/health/data` (owner only)."""
+    with session_scope() as s:
+        return {**data_freshness(s), "injury_refresh": injury_refresh_status(s), "generated_at": utcnow()}
 
 
 @api.get("/data-health")

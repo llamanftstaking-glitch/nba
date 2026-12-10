@@ -205,7 +205,12 @@ export type MinutesFilters = { date?: string; team?: string; q?: string; classif
 export type SaveTicketBody = { combo_uid?: string; selection_ids?: number[]; stake_units?: number };
 
 export const api = {
-  ready: () => get<ReadyResponse>("/health/ready"),
+  // The route answers 503 with the same body when a worker or the scheduler is down: that is an answer, not an error.
+  ready: async (): Promise<ReadyResponse> => {
+    const res = await fetch(`${BASE}/health/ready`, { credentials: "include", headers: { Accept: "application/json" }, cache: "no-store" });
+    if (!res.ok && res.status !== 503) throw new ApiError(res.status, "http_error", "Service readiness could not be read.");
+    return (await res.json()) as ReadyResponse;
+  },
 
   login: async (email: string, password: string): Promise<AuthResponse> => {
     const res = await request<AuthResponse>("POST", "/auth/login", { email, password }, { redirectOn401: false });

@@ -196,13 +196,18 @@ class NbaInjuryReportProvider(BaseProvider):
             raise ProviderError(f"{self.name}: {type(e).__name__}") from e
         ms = int((time.monotonic() - t0) * 1000)
         found = r.status_code == 200 and r.content.startswith(b"%PDF")
-        # A slot with no report is an expected answer, not a failure: it is logged as a successful probe.
-        self._log(f"/Injury-Report_{d}_{slot}", r.status_code, found or r.status_code in (403, 404), ms, len(r.content), 0,
-                  None if found or r.status_code in (403, 404) else f"HTTP {r.status_code}")
+        # A slot with no report is an expected answer, not a failure: it is logged as a successful probe. The file
+        # store answers a missing file with 404, or with 403 and its own "AccessDenied" document. Any other 403 is the
+        # host refusing us (as ESPN's did), and that must read as a failure, never as "nothing published".
+        missing = r.status_code == 404 or (r.status_code == 403 and b"AccessDenied" in r.content[:2000])
+        self._log(f"/Injury-Report_{d}_{slot}", r.status_code, found or missing, ms, len(r.content), 0,
+                  None if found or missing else f"HTTP {r.status_code}" + (" (refused by the host)" if r.status_code == 403 else ""))
         if found:
             return r.content
-        if r.status_code in (403, 404):
+        if missing:
             return None
+        if r.status_code == 403:
+            raise ProviderError(f"{self.name}: the host refused the request (HTTP 403)")
         raise ProviderError(f"{self.name}: HTTP {r.status_code}")
 
     def injuries(self) -> list[InjuryRec]:
@@ -245,4 +250,6 @@ class NbaInjuryReportProvider(BaseProvider):
             if not out:
                 raise ProviderError(f"{self.name}: the report at {slot} ET lists no team")
             return out
+        # Every probe answered "no such file". Logged as a failed call so the provider's status line shows it.
+        self._log("/Injury-Report (latest)", 0, False, 0, 0, 0, f"no report in the last {MAX_PROBES * 15} minutes")
         raise ProviderError(f"{self.name}: no report was published in the last {MAX_PROBES * 15} minutes")

@@ -374,3 +374,21 @@ def test_a_change_is_still_found_across_a_fallback_batch_from_another_source(db)
                                  provider="espn"))
     r = ingestion.ingest_injuries(Official([("Alpha Fixture", "Fixture Aces", "Out")]))
     assert (r["changes"], r["material_changes"]) == (1, 1)
+
+
+def test_a_refusal_by_the_host_is_an_error_not_an_unpublished_report(db, monkeypatch):
+    """Audit O1. A missing file is 404, or 403 with the file store's own AccessDenied document. Any other 403 is the
+    host refusing the server (as ESPN's did): a failed call and an error, never "nothing published"."""
+    p = _provider(lambda r: httpx.Response(403, text="<HTML><H1>Access Denied</H1>Reference #18.abc</HTML>"), monkeypatch)
+    with pytest.raises(ProviderError, match="refused"):
+        p.injuries()
+    with gdb.session_scope() as s:
+        last = s.scalar(select(gdb.ProviderCall).where(gdb.ProviderCall.provider == "nba_official").order_by(gdb.ProviderCall.id.desc()))
+        assert (last.status, last.ok) == (403, False) and "refused" in last.error
+    quiet = _provider(lambda r: httpx.Response(403, text="<Error><Code>AccessDenied</Code></Error>"), monkeypatch)
+    with pytest.raises(ProviderError, match="no report was published"):
+        quiet.injuries()
+    with gdb.session_scope() as s:
+        last = s.scalar(select(gdb.ProviderCall).where(gdb.ProviderCall.provider == "nba_official").order_by(gdb.ProviderCall.id.desc()))
+        assert last.ok is False and "no report" in last.error        # the status line shows it
+        assert "nba_official" in {x["provider"] for x in ingestion.provider_status(s)}

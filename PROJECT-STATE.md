@@ -135,3 +135,10 @@ B2, B3, B4, B7, B9, B13, B14 from `docs/operations/AUDIT-2026-12-09.md` (D-050; 
 Includes migration `0011_injury_game_date`. B1 (ticket builder) is with the cloud session. Next in the audit's order:
 O1 and O2, then S2 to S4, then the frontend items.
 
+## 2026-12-10: audit fixes, part 2 (Mac session) — IMPLEMENTED, TESTED, NOT released
+O1 and O2: readiness answers 503 when a worker or the scheduler is down; `/health/data` for a monitor and
+`/admin/freshness` for the owner; the updater counts only heartbeats written after a release started; the official
+injury source has a status line and a host refusal is an error. Backend 276 passed. Owner action still open: point the
+uptime monitor on Server M at `/api/v1/health/ready` and `/api/v1/health/data` (needs explicit approval: it is another
+system on that server).
+

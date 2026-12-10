@@ -11,7 +11,8 @@ the scheduler comes back within 2 hours; later than that it is skipped (never du
 ## Health
 ```bash
 docker compose ps
-curl -s localhost:3410/api/v1/health/ready           # database / worker / scheduler
+curl -s localhost:3410/api/v1/health/ready           # database / worker / scheduler (HTTP 503 when one is down)
+curl -s localhost:3410/api/v1/health/data            # injury report, edition, schedule source, jobs, disk (HTTP 503 when one fails)
 docker compose exec api gizer status                  # heartbeats, schedule, recent jobs, dead-letter count
 docker compose logs --tail 100 worker scheduler
 ```

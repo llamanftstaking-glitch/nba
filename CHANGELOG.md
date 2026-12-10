@@ -1,5 +1,23 @@
 # Changelog
 
+## Audit 2026-12-09 fixes, part 2: something a monitor can read (O1, O2). NOT released
+* `/api/v1/health/ready` answers **503** (same body) unless the database answers and a worker and the scheduler have
+  beaten within 120 s. It used to answer 200 "degraded". The body adds `processes` (live processes per role). The
+  Operations Admin page reads the 503 body as an answer.
+* `/api/v1/health/ready?since=<epoch seconds>` counts only heartbeats written at or after that moment.
+  `scripts/auto-update.sh` passes the time a release (or a rollback) started, so a worker that dies on start cannot
+  pass on a heartbeat left by the version it replaced. Updater tests: 85 passed in a Linux container (on macOS 55 of
+  them fail before and after this change: the test script needs GNU tools).
+* New `/api/v1/health/data` (no sign-in; yes or no per check only): injury report within 8 hours, an edition within
+  26 hours when games are scheduled, schedule source answered within 26 hours, no dead-letter job in 24 hours, at
+  least 10% disk free. 200 when all pass, 503 otherwise. The figures are on `/api/v1/admin/freshness` (owner only).
+  Nothing calls these yet: pointing the uptime monitor on Server M at them is an owner action (unrelated system).
+* The official injury source has a provider status line (`nba_official`) on Data Health.
+* A 403 from the league's host that is not its "no such file" answer is now a failed call and an error ("refused by
+  the host"), never "nothing published"; when no report is found in 180 minutes a failed call is logged so the status
+  line shows it. Checked against the live host on 2026-12-10: a missing file answers 403 with `AccessDenied` XML.
+* Tests: 4 new. Backend suite 276 passed, lint clean, frontend typecheck clean.
+
 ## Audit 2026-12-09 fixes, part 1: one availability model (B2, B3, B4, B7, B9, B13, B14; D-050). NOT released
 * **Game date kept (B2).** The official report prints today's and tomorrow's games together. Each stored line now
   carries its game date (migration `0011_injury_game_date`, a nullable column) and every reader asks for a date:
