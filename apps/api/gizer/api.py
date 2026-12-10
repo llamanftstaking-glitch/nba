@@ -111,7 +111,9 @@ def clear_caches() -> None:
     """Drop every process-level read cache (tests reset the database and reuse ids)."""
     import sys
     v3, core = sys.modules[__package__ + ".api_v3"], sys.modules[__package__ + ".api_core"]
-    for c in (_SEL_CACHE, _STAMP_CACHE, v3._PROP_CACHE, core._KALSHI_ROWS):
+    from . import ledger
+    from . import markets as MK
+    for c in (_SEL_CACHE, _STAMP_CACHE, v3._PROP_CACHE, core._KALSHI_ROWS, ledger._SUMMARY_MEMO, ledger._OVERALL, MK.OPEN_COUNTS_CACHE):
         c.clear()
 
 
@@ -1314,3 +1316,41 @@ from . import api_process  # noqa: E402,F401  (owner process checks and the owne
 
 app.include_router(pub)
 app.include_router(api)
+
+
+# ---------------------------------------------------------------- read-cache warmer
+def warm_read_caches() -> bool:
+    """Rebuild today's cached read results if the data changed since they were built. True when something was built.
+    The results (selections of record, the player-props table) are reused until any research table changes, which on
+    a game day is every few minutes; without this the next person to open a page paid for the rebuild."""
+    from . import api_v3 as v3
+    with session_scope() as s:
+        stamp = data_stamp(s)
+        if _WARM.get("stamp") == stamp:
+            return False
+        v = View(s, ingestion.today_et())
+        v.selections()
+        v3.prop_rows(s, v)
+        _WARM["stamp"] = stamp
+    return True
+
+
+_WARM: dict = {}
+
+
+def _warm_loop(interval: float = 30.0) -> None:
+    import time
+    while True:
+        try:
+            warm_read_caches()
+        except Exception:   # a failed warm-up must never take the API down; the request path still works cold
+            pass
+        time.sleep(interval)
+
+
+@app.on_event("startup")
+def _start_warmer() -> None:
+    if cfg.env != "production":
+        return   # tests and development build caches on demand
+    import threading
+    threading.Thread(target=_warm_loop, name="read-cache-warmer", daemon=True).start()

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 from fastapi import Depends, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from . import history as H
 from . import ingestion
@@ -122,7 +122,7 @@ def prop_rows(s, v: View, game_id: str | None = None, player_id: int | None = No
     hit = _PROP_CACHE.get(ck)
     if hit is None:
         hit = _prop_rows(s, v, game_id, player_id)
-        while len(_PROP_CACHE) >= 24:
+        while len(_PROP_CACHE) >= 6:   # each entry is a whole slate; old data states are of no further use
             _PROP_CACHE.pop(next(iter(_PROP_CACHE)), None)
         _PROP_CACHE[ck] = hit
     return [dict(r) for r in hit]
@@ -164,10 +164,18 @@ def _prop_rows(s, v: View, game_id: str | None = None, player_id: int | None = N
         quotes: dict[tuple, dict] = {}
         ladders: dict[tuple, dict] = {}
         withdrawn = {int(x) for x in s.scalars(select(ResearchEvent.ref_id).where(ResearchEvent.kind == "manual_withdrawn"))}
-        for q in s.scalars(select(OddsSnapshot).where(OddsSnapshot.game_id == g.id, OddsSnapshot.subject_type == "player")
-                           .order_by(OddsSnapshot.id.desc())):
-            if q.id in withdrawn or (player_id and q.subject_id != player_id):
-                continue
+        # The newest stored quote per player, market, book, line and side, chosen by the database and read newest
+        # first. Reading every stored quote of the game as objects (tens of thousands per game, nearly all superseded)
+        # was most of this page's 9 to 17 s on production. Withdrawn manual entries are left out before choosing, so
+        # the quote before a withdrawn one still shows, as it did.
+        latest_q = s.execute(text(
+            "select * from (select distinct on (subject_id, market, book, line, side)"
+            " id, subject_id, market, book, line, side, price_american, origin, ingested_at"
+            " from odds_snapshots where game_id = :g and subject_type = 'player' and id <> all(cast(:w as bigint[]))"
+            " and (cast(:p as bigint) is null or subject_id = cast(:p as bigint))"
+            " order by subject_id, market, book, line, side, id desc) x order by id desc"),
+            {"g": g.id, "w": sorted(withdrawn), "p": player_id}).all()
+        for q in latest_q:
             ladder = ladders.setdefault((q.subject_id, q.market), {})
             slot = ladder.setdefault((q.book, q.line), {"book": q.book, "origin": q.origin, "line": q.line, "at": q.ingested_at})
             if q.side not in slot:

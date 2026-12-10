@@ -83,3 +83,27 @@ def test_espn_host_and_live_cadence_are_settings_with_the_decided_defaults():
     assert p.base_url == p.settings.espn_site_base_url
     p.settings = p.settings.model_copy(update={"espn_site_base_url": "https://example.invalid/nba"})
     assert p.base_url == "https://example.invalid/nba"                    # changed on the server without a release
+
+
+def test_read_cache_warmer_builds_once_per_data_state(monkeypatch):
+    """Load time 2026-12-10: the warmer rebuilds today's cached results only when the data stamp changed."""
+    from gizer import api, api_v3
+    calls = []
+    stamp = {"v": (1,)}
+
+    class Scope:
+        def __enter__(self):
+            return object()
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(api, "session_scope", lambda: Scope())
+    monkeypatch.setattr(api, "data_stamp", lambda s: stamp["v"])
+    monkeypatch.setattr(api, "View", lambda s, d: NS(selections=lambda: calls.append("sel")))
+    monkeypatch.setattr(api_v3, "prop_rows", lambda s, v: calls.append("props"))
+    api._WARM.clear()
+    assert api.warm_read_caches() is True and calls == ["sel", "props"]
+    assert api.warm_read_caches() is False and calls == ["sel", "props"]          # nothing changed: nothing rebuilt
+    stamp["v"] = (2,)
+    assert api.warm_read_caches() is True and len(calls) == 4
