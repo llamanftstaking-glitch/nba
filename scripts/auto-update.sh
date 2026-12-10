@@ -109,27 +109,45 @@ main() {
     log "tracked files were changed on the server; refusing to update over them"; return 0
   fi
 
-  # Gate: every check on this exact commit must have completed successfully.
+  # Gate 1: a release is a commit that is already on the main branch. A commit pushed straight to the release branch
+  # from anywhere else is refused, whatever its checks say (audit 2026-12-09, S1).
+  local MAIN="${GIZER_AU_MAIN_BRANCH:-main}"
+  if ! git fetch -q origin "$MAIN" 2>/dev/null; then
+    log "release ${new:0:7}: branch '$MAIN' could not be fetched; waiting"; return 0
+  fi
+  if ! git merge-base --is-ancestor "$new" "origin/$MAIN"; then
+    log "release ${new:0:7} is not on '$MAIN'; refusing (manual action needed)"; return 0
+  fi
+
+  # Gate 2: every check on this exact commit must have completed successfully, and the named checks of this
+  # project's workflow must all be among them with conclusion "success" (a commit with some other, passing check
+  # and none of ours is not a verified release).
   local verdict
   verdict="$(curl -fsS -m 30 -H 'Accept: application/vnd.github+json' -H @<(gh_auth) \
       "${GIZER_AU_API:-https://api.github.com}/repos/$REPO/commits/$new/check-runs?per_page=100" 2>/dev/null \
-    | python3 -c '
-import json, sys
+    | GIZER_AU_REQUIRED_CHECKS="${GIZER_AU_REQUIRED_CHECKS-api web secrets images}" python3 -c '
+import json, os, sys
 try:
     runs = json.load(sys.stdin).get("check_runs", [])
 except Exception:
     print("unreadable"); raise SystemExit
+required = os.environ.get("GIZER_AU_REQUIRED_CHECKS", "").split()
+latest = {}
+for r in sorted(runs, key=lambda r: r.get("id") or 0):   # a re-run of a check replaces the earlier attempt
+    latest[r.get("name")] = r
 if not runs:
     print("no-checks")
 elif any(r.get("status") != "completed" for r in runs):
     print("pending")
-elif all(r.get("conclusion") in ("success", "skipped", "neutral") for r in runs):
-    print("passed")
+elif not all(r.get("conclusion") in ("success", "skipped", "neutral") for r in latest.values()):
+    print("failed")
+elif any(latest.get(n, {}).get("conclusion") != "success" for n in required):
+    print("required-missing")
 else:
-    print("failed")' 2>/dev/null || echo unreadable)"
+    print("passed")' 2>/dev/null || echo unreadable)"
   case "$verdict" in
     passed) ;;
-    pending|no-checks|unreadable) log "release ${new:0:7}: checks $verdict; waiting"; return 0 ;;
+    pending|no-checks|unreadable|required-missing) log "release ${new:0:7}: checks $verdict; waiting"; return 0 ;;
     *) log "release ${new:0:7}: checks $verdict; NOT deploying"; echo "$new" > "$STATE/failed"; return 0 ;;
   esac
 

@@ -148,3 +148,7 @@ then fails. The policy has NOT been checked against production data (real image 
 the first signed-in page load after release. The updater item from the same group waits for the owner to protect the
 `production` branch on GitHub.
 
+## 2026-12-10: audit fixes, part 4 (Mac session) — IMPLEMENTED, TESTED, NOT released
+The updater refuses a commit that is not on `main` and requires the four named checks. Owner action still needed:
+protect the `production` branch on GitHub.
+

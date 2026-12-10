@@ -91,7 +91,8 @@ for c in pkill systemctl systemd-run nohup; do printf '#!/usr/bin/env bash\nexit
 chmod +x "$T/bin/"*
 
 g() { git -c user.name=test -c user.email=test@example.invalid -c init.defaultBranch=main -c commit.gpgsign=false "$@"; }
-commit() { ( cd "$T/work" && echo "$1" > version.txt && g add -A && g commit -qm "$1" && g -c push.negotiate=false push -q origin HEAD:production 2>/dev/null && git rev-parse HEAD ); }
+commit() { ( cd "$T/work" && echo "$1" > version.txt && g add -A && g commit -qm "$1" && g -c push.negotiate=false push -q origin HEAD:production HEAD:main 2>/dev/null && git rev-parse HEAD ); }
+GOOD_CHECKS='{"check_runs":[{"id":1,"name":"api","status":"completed","conclusion":"success"},{"id":2,"name":"web","status":"completed","conclusion":"success"},{"id":3,"name":"secrets","status":"completed","conclusion":"success"},{"id":4,"name":"images","status":"completed","conclusion":"success"}]}'
 
 # A fresh origin, a "server" clone deployed at commit A, and release B waiting on origin/production.
 setup() {
@@ -107,7 +108,7 @@ setup() {
   mkdir -p "$T/server/.auto-update"; date > "$T/server/.auto-update/history.done"
   : > "$T/state/calls.log"; : > "$T/state/bad"; echo ok > "$T/state/pull_mode"
   printf 'gizer-nba-api:local\ngizer-nba-web:local\n' > "$T/state/targets"
-  echo '{"check_runs":[{"status":"completed","conclusion":"success"},{"status":"completed","conclusion":"success"}]}' > "$T/state/checks.json"
+  echo "$GOOD_CHECKS" > "$T/state/checks.json"
   # the server currently runs a locally built A; other projects' images share the machine
   cat > "$T/state/local" <<EOF
 gizer-nba-api:local built-$A none amd64
@@ -223,6 +224,20 @@ check "local changes on the server: no docker pull or up" no called "docker (pul
 setup; publish "$B"; ( cd "$T/work" && g checkout -q --orphan other && g commit -qm unrelated && g -c push.negotiate=false push -qf origin HEAD:production 2>/dev/null ); run auto-update.sh
 check "not a fast-forward: refuses" logged "is not a fast-forward"
 check "not a fast-forward: no docker pull or up" no called "docker (pull|compose up|tag)"
+
+echo "10b. release gate: this project's named checks are required, and a release must be on main (audit S1)"
+setup; publish "$B"; echo '{"check_runs":[{"id":1,"name":"something-else","status":"completed","conclusion":"success"}]}' > "$T/state/checks.json"; run auto-update.sh; show_log
+check "a passing check that is not ours: still on A" head_is "$A"
+check "a passing check that is not ours: no docker pull or up" no called "docker (pull|compose up|tag)"
+check "a passing check that is not ours: logged as waiting" logged "checks required-missing; waiting"
+setup; publish "$B"; echo '{"check_runs":[{"id":1,"name":"api","status":"completed","conclusion":"failure"},{"id":5,"name":"api","status":"completed","conclusion":"success"},{"id":2,"name":"web","status":"completed","conclusion":"success"},{"id":3,"name":"secrets","status":"completed","conclusion":"success"},{"id":4,"name":"images","status":"completed","conclusion":"success"}]}' > "$T/state/checks.json"; run auto-update.sh; show_log
+check "a re-run that passed replaces the failed attempt: server moved to B" head_is "$B"
+setup
+C="$( cd "$T/work" && echo side > version.txt && g add -A && g commit -qm side-C && g -c push.negotiate=false push -q origin HEAD:production 2>/dev/null && git rev-parse HEAD )"
+publish "$C"; run auto-update.sh; show_log
+check "a commit pushed to production only (not on main): still on A" head_is "$A"
+check "a commit not on main: no docker pull or up" no called "docker (pull|compose up|tag)"
+check "a commit not on main: logged" logged "is not on 'main'; refusing"
 
 echo "11. forcing a local build"
 setup; publish "$B"; touch "$T/server/.auto-update/no-pull"; run auto-update.sh; show_log

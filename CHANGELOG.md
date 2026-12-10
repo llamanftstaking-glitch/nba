@@ -1,5 +1,13 @@
 # Changelog
 
+## Audit 2026-12-09 fixes, part 4: the updater's release gate. NOT released
+* `scripts/auto-update.sh` deploys a commit only when it is already on `main` and when this project's four named
+  checks (`api`, `web`, `secrets`, `images`; `GIZER_AU_REQUIRED_CHECKS`) are all present with conclusion `success`.
+  Before, any commit on `production` whose checks (whatever they were) had all passed was deployed. A re-run of a
+  check replaces its earlier attempt. Names confirmed against the real check runs of `aff264e`.
+* Updater tests: 92 passed in a Linux container (7 new). Protecting the `production` branch on GitHub is still the
+  owner's action and is still needed: this script is the second lock, not the first.
+
 ## Audit 2026-12-09 fixes, part 3: sign-in redirect, page headers, AI budget count. NOT released
 * The destination after sign-in is parsed and must be a path on this site; backslash and control-character forms are
   refused (`apps/web/lib/safe-next.ts`, 18 cases in `e2e/safe-next.check.mjs`; checked in Chromium and WebKit).
