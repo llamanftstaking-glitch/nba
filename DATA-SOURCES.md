@@ -43,6 +43,8 @@ day in Eastern time; no index and no key. Read by `gizer/nba_injury.py` with `pd
 source since 2026-12-08; ESPN's injury page is the fallback. Covers only teams with a game today or tomorrow. A team
 may be shown as "NOT YET SUBMITTED": stored as unknown, never as available. Licensing: the league's public report;
 private research use only, same review as the other sources before any other use.
+One release lists today's and tomorrow's games: each stored line keeps its game date and is read per date (D-050). A
+line the parser cannot read is stored as `Unreadable` and holds its team back; it is never guessed at.
 
 ## ESPN access from Server M (2026-12-08)
 `site.api.espn.com` has answered Server M with HTTP 403 since 2026-12-02 12:40 ET (address-level refusal by the CDN).

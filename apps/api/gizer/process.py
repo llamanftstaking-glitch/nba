@@ -29,7 +29,7 @@ from . import history as H
 from . import markets as MK
 from .db import (Game, KalshiMarket, KalshiSnapshot, MarketObservation, ModelEvaluation, ModelVersion, OddsSnapshot,
                  OwnerSlip, OwnerSlipResult, ParlaySlip, Player, PlayerBox, Prediction, Selection, Team, utcnow)
-from .ingestion import latest_injuries
+from .ingestion import Availability
 from .lineups import lineup_status_map
 from .modeling import COMBO_STATS
 from .providers import season_for_date
@@ -78,9 +78,10 @@ class Ctx:
     def __init__(self, s):
         self.s = s
         self.teams = {t.id: t for t in s.scalars(select(Team))}
-        self.injuries = latest_injuries(s)
-        self.injury_at = max((i.ingested_at for i in self.injuries), default=None)
-        self.inj = {i.player_id: i for i in self.injuries if i.player_id}
+        self.avail = Availability(s, max_age_hours=RISK_POLICY["max_injury_age_hours"])
+        self.injuries = self.avail.rows
+        self.injury_at = self.avail.at
+        self.inj = self.avail.by_player
         self._frames: dict = {}
         self._season_box: dict = {}
         self._defence: dict = {}
@@ -547,11 +548,14 @@ def step13_thin(leg: dict) -> dict:
 
 def step14_news(cx: Ctx, leg: dict) -> dict:
     i = cx.inj.get(leg.get("player_id")) if leg.get("player_id") else None
+    st = cx.avail.status(leg.get("player_id"), leg.get("team_id"))
+    known = st["class"] != "unknown" or i is not None
     at = f"{cx.injury_at:%Y-%m-%d %H:%M} UTC" if cx.injury_at else "never"
     return check(14, "News (X / beat reporters)", "info",
                  f"X / beat-reporter feed not connected; latest injury report at {at}."
-                 + (f" Listed: {i.status}." if i else " The player is not on the latest report."),
-                 {"news_feed": "not connected", "injury_report_at": cx.injury_at, "injury_status": i.status if i else None,
+                 + (f" Listed: {i.status}." if i else " The player is not on the latest report." if known
+                    else f" Availability unknown: {st['status']}."),
+                 {"news_feed": "not connected", "injury_report_at": cx.injury_at, "injury_status": i.status if i else (None if known else st["status"]),
                   "injury_detail": i.detail if i else None})
 
 
@@ -567,6 +571,10 @@ def step15_timing(cx: Ctx, leg: dict, g: Game) -> dict:
         return check(15, name, "fail", f"Listed {i.status} on the latest injury report.", data)
     if i and any(k in st for k in RISK_POLICY["uncertain_statuses"]):
         return check(15, name, "flag", f"Listed {i.status}: wait for confirmation.", data)
+    av = cx.avail.status(leg.get("player_id"), leg.get("team_id"))
+    if i is None and av["class"] == "unknown":
+        data["injury_status"] = av["status"]
+        return check(15, name, "flag", f"Availability unknown ({av['status']}): wait for the team's injury report.", data)
     if lstat != "confirmed":
         return check(15, name, "flag", f"Starting lineup is {lstat}, not confirmed: the owner's rule is to wait for confirmation.", data)
     return check(15, name, "pass", "Starting lineup confirmed and not on the injury report.", data)

@@ -1,6 +1,6 @@
 """D-048: the NBA's official injury report as the injury source. The report text is a real one saved from the league's
 public PDF (2026-12-08, 1:00 PM ET); nothing here contacts the league's site. Database rows are SYNTHETIC."""
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -134,8 +134,10 @@ def test_ingest_resolves_teams_by_name_and_keeps_not_submitted_as_unknown(db):
 def test_a_change_of_source_or_a_team_off_the_report_is_not_a_status_change(db):
     with gdb.session_scope() as s:
         _seed(s)
+    ingestion.ingest_injuries(Official([("Alpha Fixture", "Fixture Aces", "Questionable")]))     # the baseline official report
+    with gdb.session_scope() as s:
         s.add(gdb.InjurySnapshot(batch_id="espnbatch", player_id=99102, player_name="Beta Fixture", team_id=9102, status="Out",
-                                 provider="espn", ingested_at=gdb.utcnow() - timedelta(minutes=30)))
+                                 provider="espn"))
     first = ingestion.ingest_injuries(Official([("Alpha Fixture", "Fixture Aces", "Questionable")]))
     assert first["changes"] == 0                      # ESPN listed Beta; the official report does not: not "Beta is back"
     second = ingestion.ingest_injuries(Official([("Alpha Fixture", "Fixture Aces", "Out")]))
@@ -236,3 +238,139 @@ def test_schedule_falls_back_to_the_odds_api_events_when_espn_fails(db, monkeypa
     monkeypatch.setattr(OddsApiProvider, "events", no_key)
     with pytest.raises(ProviderError, match="No schedule source answered.*HTTP 403.*not configured"):
         ingestion.ingest_slate(date(2026, 12, 9))
+
+
+# ---------------------------------------------------------------- audit 2026-12-09: B2, B3, B4, B9
+HEAD = ("Injury Report: 12/08/26 05:00 PM\n\n"
+        "Game Date    Game Time    Matchup   Team                 Player Name       Current Status   Reason\n")
+
+
+def test_real_report_has_no_unreadable_line_and_every_line_has_its_game():
+    rep = parse_report(TEXT)
+    assert rep["unparsed"] == [] and all(e["game_date"] and e["matchup"] for e in rep["entries"])
+
+
+def test_names_with_accents_particles_and_a_single_space_after_the_team():
+    rep = parse_report(HEAD +
+                       "12/08/2026   07:00 (ET)   BOS@ATL   Atlanta Hawks        Dončić, Luka      Out              Injury/Illness - Left Knee\n"
+                       "                                                        de la Cruz, Juan  Questionable     Injury/Illness - Illness\n"
+                       "                                    Boston Celtics N'Diaye-O’Neal, Aly     Doubtful         Injury/Illness - Back\n"
+                       "                                                        Pippen Jr., Scotty   Probable       Injury/Illness - Toe\n")
+    assert [(e["player_name"], e["team_name"], e["status"]) for e in rep["entries"]] == [
+        ("Luka Dončić", "Atlanta Hawks", "Out"), ("Juan de la Cruz", "Atlanta Hawks", "Questionable"),
+        ("Aly N'Diaye-O’Neal", "Boston Celtics", "Doubtful"), ("Scotty Pippen Jr.", "Boston Celtics", "Probable")]
+    assert rep["unparsed"] == []
+
+
+def test_a_status_line_that_cannot_be_read_is_kept_as_unreadable_never_as_a_reason():
+    rep = parse_report(HEAD +
+                       "12/08/2026   07:00 (ET)   BOS@ATL   Atlanta Hawks        Dort, Luguentz    Out              Injury/Illness - Shoulder\n"
+                       "                                                        ??? 12345         Out              Injury/Illness - Knee\n"
+                       "12/09/2026   07:30 (ET)   NYK@BKN   Gotham Rogues        Doe, John         Out              Injury/Illness - Knee\n"
+                       "                                    Brooklyn Nets        NOT YET SUBMITTED\n")
+    assert [e["player_name"] for e in rep["entries"]] == ["Luguentz Dort"]
+    assert rep["entries"][0]["reason"] == "Injury/Illness - Shoulder"             # the unread line did not leak into it
+    assert [(u["team_name"], u["game_date"], u["matchup"]) for u in rep["unparsed"]] == [
+        ("Atlanta Hawks", "2026-12-08", "BOS@ATL"), (None, "2026-12-09", "NYK@BKN")]   # an unknown team is not carried over
+    assert rep["pending"] == [{"team_name": "Brooklyn Nets", "game_date": "2026-12-09", "matchup": "NYK@BKN"}]
+
+
+def test_provider_passes_on_game_dates_and_unreadable_lines(db, monkeypatch):
+    p = _provider(lambda r: httpx.Response(200, content=b"%PDF-1.7 fixture"), monkeypatch)
+    monkeypatch.setattr(nba_injury, "pdf_text", lambda data: HEAD +
+                        "12/08/2026   07:00 (ET)   BOS@ATL   Atlanta Hawks        Dort, Luguentz    Out              Injury/Illness - Shoulder\n"
+                        "                                                        ??? 12345         Out              Injury/Illness - Knee\n"
+                        "12/09/2026   07:30 (ET)   NYK@BKN   Brooklyn Nets        NOT YET SUBMITTED\n")
+    recs = p.injuries()
+    from datetime import date
+    assert [(r.status, r.team_name, r.game_date, r.comment) for r in recs] == [
+        ("Out", "Atlanta Hawks", date(2026, 12, 8), "BOS@ATL"),
+        (ingestion.NOT_SUBMITTED, "Brooklyn Nets", date(2026, 12, 9), "NYK@BKN"),
+        (ingestion.UNREADABLE, "Atlanta Hawks", date(2026, 12, 8), "BOS@ATL")]
+    assert p.last_skipped and nba_injury.UNREADABLE == ingestion.UNREADABLE
+
+
+class Dated:
+    """An official report given as (player, team, status, game date) lines."""
+    name = "nba_official"
+    last_skipped: list = []
+
+    def __init__(self, rows, matchup="FXB@FXA"):
+        self.rows, self.matchup = rows, matchup
+
+    def injuries(self):
+        at = gdb.utcnow()
+        return [InjuryRec(provider="nba_official", source_id="nba:test", player_name=n, team_id=None, team_name=t, status=st,
+                          comment=self.matchup, game_date=gd, source_published_at=at) for n, t, st, gd in self.rows]
+
+
+def test_one_report_two_game_dates_each_date_reads_its_own_line(db):
+    """B2. Out tonight and Questionable tomorrow in one release: tonight is Out. A team that submitted for tonight and
+    not yet for tomorrow is held back tomorrow only."""
+    from datetime import date
+    d1, d2 = date(2026, 12, 7), date(2026, 12, 8)
+    with gdb.session_scope() as s:
+        _seed(s)
+    r = ingestion.ingest_injuries(Dated([
+        ("Alpha Fixture", "Fixture Aces", "Out", d1), ("Alpha Fixture", "Fixture Aces", "Questionable", d2),
+        ("Beta Fixture", "Fixture Bears", "Probable", d1),
+        ("Fixture Bears (injury report not yet submitted)", "Fixture Bears", ingestion.NOT_SUBMITTED, d2)]))
+    assert r["rows"] == 4
+    with gdb.session_scope() as s:
+        one, two = ingestion.Availability(s, d1), ingestion.Availability(s, d2)
+        assert (one.by_player[99101].status, two.by_player[99101].status) == ("Out", "Questionable")
+        assert one.held(9102) is None and one.status(99102, 9102)["status"] == "Probable"
+        assert "not been submitted" in two.held(9102) and two.status(99102, 9102)["class"] == "unknown"   # B9: not "available"
+        assert two.held(9101) is None
+        assert len(ingestion.latest_injuries(s, all_dates=True)) == 4
+        # a date the report does not cover reads the team's next game on it
+        assert ingestion.Availability(s, date(2026, 12, 6)).by_player[99101].status == "Out"
+
+
+def test_listed_player_found_by_surname_and_an_ambiguous_one_holds_the_team(db):
+    """B3. A listed name that does not match exactly is looked for by surname on that team: one fit is taken; several
+    fits are nobody's (the team is held back); no fit is a player this database has never seen."""
+    with gdb.session_scope() as s:
+        _seed(s)
+        from gizer.providers import name_key
+        for pid, name in ((99103, "Gamma Twin"), (99104, "Delta Twin")):
+            if not s.get(gdb.Player, pid):
+                s.add(gdb.Player(id=pid, name=name, name_key=name_key(name), team_id=9102))
+    r = ingestion.ingest_injuries(Dated([("Al Fixture", "Fixture Aces", "Out", None), ("G. Twin", "Fixture Bears", "Out", None),
+                                         ("Never Seen", "Fixture Bears", "Out", None)]))
+    assert (r["unmatched_players"], r["ambiguous_players"], r["unmatched_teams"]) == (2, 1, [])
+    with gdb.session_scope() as s:
+        rows = {i.player_name: i for i in s.scalars(select(gdb.InjurySnapshot).where(gdb.InjurySnapshot.batch_id == r["batch_id"]))}
+        assert (rows["Al Fixture"].player_id, rows["Al Fixture"].quality) == (99101, "surname")
+        assert (rows["G. Twin"].player_id, rows["G. Twin"].quality) == (None, "ambiguous")
+        assert rows["Never Seen"].quality == "unmatched"
+        av = ingestion.Availability(s)
+        assert av.held(9101) is None and "could not be read or matched" in av.held(9102)
+        assert av.status(99103, 9102)["class"] == "unknown"
+
+
+def test_unreadable_line_holds_its_team_and_a_line_with_no_team_holds_everyone(db):
+    with gdb.session_scope() as s:
+        _seed(s)
+    ingestion.ingest_injuries(Dated([("Alpha Fixture", "Fixture Aces", "Available", None),
+                                     ("(unreadable report line)", "Fixture Bears", ingestion.UNREADABLE, None)]))
+    with gdb.session_scope() as s:
+        av = ingestion.Availability(s)
+        assert av.held(9101) is None and av.held(9102) and av.status(99101, 9101)["class"] == "available"
+    r = ingestion.ingest_injuries(Dated([("(unreadable report line)", None, ingestion.UNREADABLE, None)]))
+    assert r["unmatched_teams"] == ["(no team)"] and r["unparsed_lines"] == 1
+    with gdb.session_scope() as s:
+        av = ingestion.Availability(s)
+        assert "could not be tied to a team" in av.held(9101) and av.held(9102)
+
+
+def test_a_change_is_still_found_across_a_fallback_batch_from_another_source(db):
+    """B7. official (Alpha Questionable) -> ESPN fallback -> official (Alpha Out): the change is reported."""
+    with gdb.session_scope() as s:
+        _seed(s)
+    ingestion.ingest_injuries(Official([("Alpha Fixture", "Fixture Aces", "Questionable")]))
+    with gdb.session_scope() as s:
+        s.add(gdb.InjurySnapshot(batch_id="espnfallback", player_id=99102, player_name="Beta Fixture", team_id=9102, status="Out",
+                                 provider="espn"))
+    r = ingestion.ingest_injuries(Official([("Alpha Fixture", "Fixture Aces", "Out")]))
+    assert (r["changes"], r["material_changes"]) == (1, 1)

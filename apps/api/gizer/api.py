@@ -1068,6 +1068,10 @@ def team_detail(team_id: int):
                 "injuries": [injury_row(i, teams) for i in ingestion.latest_injuries(s) if i.team_id == team_id]}
 
 
+INJURY_SOURCE_LABEL = {"nba_official": "NBA official injury report (league PDF); see DATA-SOURCES.md",
+                       "espn": "ESPN public injuries feed (unofficial); see DATA-SOURCES.md"}
+
+
 @api.get("/injuries")
 def injuries():
     with session_scope() as s:
@@ -1076,7 +1080,10 @@ def injuries():
         as_of = max((i.ingested_at for i in cur), default=None)
         changes = []
         if as_of:
-            prev = ingestion.latest_injuries(s, as_of - timedelta(hours=6))
+            # Compared only with a report from the same source: two sources list different players, and a
+            # difference between them is not a change in anyone's status.
+            prev = [i for i in ingestion.latest_injuries(s, as_of - timedelta(hours=6), on=ingestion.today_et())
+                    if i.provider == cur[0].provider]
             pm = {i.player_name: i.status for i in prev}
             if prev:
                 for i in cur:
@@ -1092,9 +1099,9 @@ def injuries():
             glabel[g.home_team_id] = glabel[g.away_team_id] = lab
         prevm = {}
         if as_of:
-            for i in ingestion.latest_injuries(s, as_of - timedelta(hours=6)):
+            for i in prev:
                 prevm[i.player_name] = i.status
-        return {"as_of": as_of, "source": "ESPN public injuries feed (unofficial); see DATA-SOURCES.md",
+        return {"as_of": as_of, "source": INJURY_SOURCE_LABEL.get(cur[0].provider if cur else None, "No injury report stored"),
                 "items": [injury_row(i, teams, {"headshot_url": heads.get(i.player_id), "game_label": glabel.get(i.team_id),
                                                 "previous_status": prevm.get(i.player_name) if prevm.get(i.player_name) != i.status else None})
                           for i in sorted(cur, key=lambda i: (glabel.get(i.team_id) is None, glabel.get(i.team_id) or "", i.team_id or 0, i.player_name))],

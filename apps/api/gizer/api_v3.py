@@ -143,7 +143,7 @@ def _prop_rows(s, v: View, game_id: str | None = None, player_id: int | None = N
     if not games:
         return []
     lus = lineup_status_map(s, [g.id for g in games])
-    inj = {i.player_id: i for i in ingestion.latest_injuries(s) if i.player_id}
+    avail = ingestion.Availability(s, v.date, max_age_hours=RISK_POLICY["max_injury_age_hours"])
     sel_by = {}
     for x in v.selections():
         if x.subject_type == "player":
@@ -204,7 +204,7 @@ def _prop_rows(s, v: View, game_id: str | None = None, player_id: int | None = N
             if snap is not None:
                 role = next((("starter" if p["role"] == "starter" else "bench") for p in snap.players
                              if p["player_id"] == pid and p["role"] != "unavailable"), None)
-            av = inj[pid].status if pid in inj else "available"
+            av = avail.status(pid, tid)["status"]   # "available" only when the team's report is known
             d = by_p.get(pid, pd.DataFrame())
             avgs = H.quick_averages_all(d, list(M.PLAYER_STATS), g.game_date) if len(d) else {}
             for stat in M.PLAYER_STATS:
@@ -539,7 +539,7 @@ def strategies():
                 "disclaimer": DISCLAIMER + " Categories are reported separately and are never pooled into one headline number."}
 
 
-del InjurySnapshot, RISK_POLICY, STAT_LABEL
+del InjurySnapshot, STAT_LABEL
 
 
 def _odds_ok() -> bool:

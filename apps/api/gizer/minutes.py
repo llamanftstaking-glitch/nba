@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 from . import modeling as M
 from .db import Game, Player, PlayerBox, Team
-from .ingestion import latest_injuries
+from .ingestion import Availability
 
 TIERS = [(35, "35+"), (30, "30–34.9"), (25, "25–29.9"), (20, "20–24.9"), (0, "Below 20")]
 # Configurable, descriptive classification rules. Re-evaluated on every request from current data.
@@ -106,7 +106,9 @@ def slate_minutes(s, d: date, team_ids: set[int] | None = None, player_id: int |
     if df.empty:
         return {"date": d, "items": [], **meta}
     players = {p.id: p for p in s.scalars(select(Player))}
-    inj = {i.player_id: i for i in latest_injuries(s) if i.player_id}
+    from .research import RISK_POLICY
+    avail = Availability(s, d, max_age_hours=RISK_POLICY["max_injury_age_hours"])
+    inj = avail.by_player
     lus = lineup_status_map(s, [g.id for g in games])
     season = season_for_date(d)
     recent = pd.Timestamp(d) - pd.Timedelta(days=21)
@@ -117,7 +119,7 @@ def slate_minutes(s, d: date, team_ids: set[int] | None = None, player_id: int |
         if pl is None or (player_id is None and (pl.team_id not in tids or pd.Timestamp(g["game_date"].iloc[-1]) < recent)):
             continue
         prof = _profile(g, season)
-        av = inj[pid].status.lower() if pid in inj else "available"
+        av = avail.status(pid, pl.team_id)["status"].lower()   # "available" only when the team's report is known
         out_now = any(w in av for w in ("out", "suspension", "injured reserve"))
         proj = None
         if not out_now and len(g) >= 1:

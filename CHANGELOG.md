@@ -1,5 +1,33 @@
 # Changelog
 
+## Audit 2026-12-09 fixes, part 1: one availability model (B2, B3, B4, B7, B9, B13, B14; D-050). NOT released
+* **Game date kept (B2).** The official report prints today's and tomorrow's games together. Each stored line now
+  carries its game date (migration `0011_injury_game_date`, a nullable column) and every reader asks for a date:
+  `ingestion.latest_injuries(s, as_of, on=...)` and `ingestion.Availability`. Out tonight and Questionable tomorrow
+  are two lines and tonight reads Out; a team not yet submitted for tomorrow is held back tomorrow only. The batch is
+  read in stored order.
+* **Unreadable lines (B4).** The parser recognises the 30 team names, reads names with accents, apostrophes and
+  several particles, and never folds a status line it cannot read into a neighbour's reason: such a line is stored as
+  `Unreadable` and its team is held back (a line with no team holds every team back). `skipped_entries` now counts them.
+* **Unmatched players (B3).** A listed name that does not match exactly is looked for by surname on that team. One fit
+  is taken (`quality="surname"`); several fits are stored `ambiguous` and hold the team back. No fit stays
+  `unmatched` and holds nobody: see D-050 for why. The refresh reports `ambiguous_players`, `unmatched_teams`,
+  `unparsed_lines`.
+* **Guard.** New hard reason for an unreadable or ambiguous line; "report not submitted" and this reason are freshness
+  failures, so a record whose only failures are these is `stale`, not `rejected` (RISK-POLICY 1.5 text updated; no
+  threshold changed).
+* **"Not on the report" (B9).** Player Props, Minutes, Lineups and process-check steps 14 and 15 read availability
+  from `Availability.status`: `available` only when the player's team has a current, submitted, readable report;
+  otherwise the reason is shown (step 15 flags it).
+* **Changes (B7).** A new report is compared with the previous report from the same source within 24 hours, so a
+  fallback batch in between no longer hides a change; coverage is per team and game date, and the schedule counts, so
+  the first player listed for a previously healthy team is a change.
+* **Injuries page (B13).** Names the real source and compares only reports from the same source.
+* **Available (B14).** A player the league lists as Available is no longer an "unresolved availability" note.
+  Probable still is: `uncertain_statuses` in the risk policy names it.
+* Tests: 9 new (`tests/test_nba_injury.py`, `tests/test_pipeline.py`). Backend suite 272 passed, lint clean.
+  NOT VERIFIED against a live two-date report on production.
+
 ## ESPN host and polling rate (D-049)
 * The ESPN site API is read from `site.web.api.espn.com` (setting `GIZER_ESPN_SITE_BASE_URL`), an owner decision made
   knowing it steps around ESPN's refusal of the server on the other host.

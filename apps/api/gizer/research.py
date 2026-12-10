@@ -18,7 +18,7 @@ from . import modeling as M
 from .config import ET, get_settings
 from .db import (Combo, Edition, Game, ModelEvaluation, OddsSnapshot, PaperTicket, Player, PlayerBox,
                  Prediction, ProviderCall, ResearchEvent, Selection, Team, session_scope, utcnow)
-from .ingestion import NOT_SUBMITTED, latest_injuries
+from .ingestion import Availability, availability_class, latest_injuries
 from .simulation import joint_probability, seed_for
 
 QUALIFIED = ("high_confidence", "standard")
@@ -95,11 +95,13 @@ class SlateContext:
         self.s, self.date, self.now = s, d, now or utcnow()
         self.teams = {t.id: t for t in s.scalars(select(Team))}
         self.games = list(s.scalars(select(Game).where(Game.game_date == d).order_by(Game.tipoff_utc, Game.id)))
-        self.injuries = latest_injuries(s, self.now)
-        self.injury_at = max((i.ingested_at for i in self.injuries), default=None)
-        self.inj_by_player = {i.player_id: i for i in self.injuries if i.player_id}
+        # The report as it applies to games on this date (one release lists today's and tomorrow's games).
+        self.availability = Availability(s, d, self.now)
+        self.injuries = self.availability.rows
+        self.injury_at = self.availability.at
+        self.inj_by_player = self.availability.by_player
         # Teams the official report shows as "NOT YET SUBMITTED": nothing is known about their players yet (D-048).
-        self.report_pending_teams = {i.team_id for i in self.injuries if i.status == NOT_SUBMITTED and i.team_id}
+        self.report_pending_teams = self.availability.pending_teams
         self.inj_by_team: dict[int, list] = {}
         for i in self.injuries:
             self.inj_by_team.setdefault(i.team_id, []).append(i)
@@ -164,7 +166,7 @@ class SlateContext:
             st = i.status.lower()
             if any(k in st for k in RISK_POLICY["unavailable_statuses"]):
                 out.append(i.player_name)
-            else:
+            elif availability_class(i.status) != "available":   # the league lists a cleared player as "Available"
                 unc.append(f"{i.player_name} ({i.status})")
         return out, unc
 
@@ -218,13 +220,14 @@ def guard(ctx: SlateContext, c: dict) -> dict:
          f"{ctx.injury_at.isoformat(timespec='minutes') if ctx.injury_at else 'never'}")
     # A team that has not submitted its injury report has published nothing: its players are not "available", they
     # are unknown. A player line needs its own team's report; a game line needs both teams' (D-048).
-    pending = getattr(ctx, "report_pending_teams", None)
-    if pending:
+    # The same holds for a team whose report has a line that could not be read or matched to one player.
+    av = getattr(ctx, "availability", None)
+    if av is not None:
         g = c.get("game")
-        involved = {c.get("team_id")} if c.get("subject_type") == "player" else (
-            {g.home_team_id, g.away_team_id} if g is not None else {c.get("team_id")})
-        if involved & pending:
-            reasons.append("The team's injury report has not been submitted yet; availability cannot be confirmed (RULE 17).")
+        involved = [c.get("team_id")] if c.get("subject_type") == "player" else (
+            [g.home_team_id, g.away_team_id] if g is not None else [c.get("team_id")])
+        for why in dict.fromkeys(filter(None, (av.held(t) for t in involved))):
+            reasons.append(why)
             hard = True
 
     n = c.get("sample_size") or 0
@@ -298,7 +301,7 @@ def guard(ctx: SlateContext, c: dict) -> dict:
         oppose.append(x)
 
     if hard:
-        fresh_words = ("stale", "No fresh injury", "not re-verified", "old (max")
+        fresh_words = ("stale", "No fresh injury", "not re-verified", "old (max", "availability cannot be confirmed")
         cls = "stale" if reasons and all(any(w in r for w in fresh_words) for r in reasons) else "rejected"
     elif insufficient:
         cls = "insufficient_evidence"
@@ -493,7 +496,8 @@ def evaluate_game(ctx: SlateContext, g: Game, edition_key: str) -> dict:
                 breakeven=1 / american_to_decimal(q.price_american) if q.price_american is not None else None,
                 sample_size=int(pp[2].n_games) if pp else 0, market_validated=False, support=support, oppose=oppose,
                 player_out=pp[5] if pp else None,
-                uncertain=[f"{pl.name if pl else pid} ({pp[4].status})"] if pp and pp[4] and not pp[5] else [],
+                uncertain=([f"{pl.name if pl else pid} ({pp[4].status})"]
+                           if pp and pp[4] and not pp[5] and availability_class(pp[4].status) != "available" else []),
                 market_label=_label(market, q.side, q.line, pl.name if pl else str(pid), None)))
     env = None
     if gp:
@@ -893,7 +897,7 @@ def publish_edition(d: date, kind: str = "morning", now: datetime | None = None)
                         s.add(ResearchEvent(kind="invalidated", ref_type="combo", ref_id=c.uid, game_date=d,
                                             actor="agent-16-independent-risk-officer",
                                             detail={"by_edition": key, "reason": "a component selection was invalidated"}))
-            pi = {i.player_id: i.status for i in latest_injuries(s, prev.published_at) if i.player_id}
+            pi = {i.player_id: i.status for i in latest_injuries(s, prev.published_at, on=d) if i.player_id}
             for pid, i in ctx.inj_by_player.items():
                 if pi.get(pid) != i.status:
                     changes.append({"type": "injury", "text": f"{i.player_name}: {pi.get(pid, 'not listed')} → {i.status} "

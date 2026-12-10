@@ -129,3 +129,9 @@ build clean, browser smoke 3941 passed and 1 failed twice (JARVIS panel focus co
 Mac's run on 12-08 recorded 0 failed). No critical finding. Fix first: the ticket builder admits risk-rejected and
 not-submitted legs (B1, live); the official injury report's game date is dropped and unmatched rows are ignored
 (B2-B4); quote freshness is per provider (B5). Nothing in the audit has been fixed yet.
+
+## 2026-12-10: audit fixes, part 1 (Mac session) — IMPLEMENTED, TESTED, NOT released
+B2, B3, B4, B7, B9, B13, B14 from `docs/operations/AUDIT-2026-12-09.md` (D-050; `CHANGELOG.md`). Backend 272 passed.
+Includes migration `0011_injury_game_date`. B1 (ticket builder) is with the cloud session. Next in the audit's order:
+O1 and O2, then S2 to S4, then the frontend items.
+

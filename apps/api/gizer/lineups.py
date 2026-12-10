@@ -21,16 +21,18 @@ from sqlalchemy import func, select
 
 from . import modeling as M
 from .db import Game, LineupSnapshot, Player, PlayerBox, ResearchEvent, Team, session_scope, utcnow
-from .ingestion import latest_injuries
+from .ingestion import Availability
 from .providers import EspnProvider, ProviderError
 
 OUT_WORDS = ("out", "suspension", "injured reserve")
 PROJECTED_SOURCE = "GIZER projection: last confirmed starting five adjusted for the latest injury report"
 
 
-def availability_of(inj) -> tuple[str, str | None]:
+def availability_of(inj, avail=None, team_id: int | None = None) -> tuple[str, str | None]:
+    """(status in lower case, detail). A player with no line is "available" only when his team's report is known
+    (`ingestion.Availability`); a team that has not submitted, or a stale report, gives its own words instead."""
     if inj is None:
-        return "available", None
+        return (avail.status(None, team_id)["status"].lower(), None) if avail is not None else ("available", None)
     return inj.status.lower(), inj.detail or inj.comment
 
 
@@ -42,13 +44,15 @@ class LineupContext:
     def __init__(self, s, d: date, now: datetime | None = None):
         self.s, self.date, self.now = s, d, now or utcnow()
         self.players = {p.id: p for p in s.scalars(select(Player))}
-        self.inj = {i.player_id: i for i in latest_injuries(s, self.now) if i.player_id}
+        from .research import RISK_POLICY
+        self.avail = Availability(s, d, self.now, max_age_hours=RISK_POLICY["max_injury_age_hours"])
+        self.inj = self.avail.by_player
         self.inj_at = max((i.ingested_at for i in self.inj.values()), default=None)
         pf = M.load_player_frame(s, before=d)
         self.feats = M.live_player_features(pf, d) if not pf.empty else pd.DataFrame()
         self.recent_min = pf.groupby("player_id")["minutes"].apply(lambda x: float(x.tail(5).mean())).to_dict() if not pf.empty else {}
         from .providers import name_key
-        self.inj_by_name = {(i.team_id, name_key(i.player_name)): i for i in latest_injuries(s, self.now)}
+        self.inj_by_name = {(i.team_id, name_key(i.player_name)): i for i in self.avail.rows if i.quality not in ("pending", "unparsed")}
         self.fallback: dict[int, dict] = {}  # team_id -> last game's box rows from the schedule provider
 
     def roster(self, team_id: int) -> pd.DataFrame:
@@ -68,7 +72,7 @@ class LineupContext:
 
     def player_row(self, pid: int | None, role: str, name: str | None = None, extra: dict | None = None) -> dict:
         pl = self.players.get(pid) if pid else None
-        av, det = availability_of(self.inj.get(pid)) if pid else ("available", None)
+        av, det = availability_of(self.inj.get(pid) if pid else None, self.avail, pl.team_id if pl else None)
         pm = None
         if pid is not None and not self.feats.empty:
             m = self.feats[self.feats["player_id"] == pid]
@@ -164,7 +168,7 @@ def _from_last_box(ctx: LineupContext, team: Team, fb: dict) -> dict | None:
 
     def row(r, role):
         inj = ctx.inj_by_name.get((team.id, name_key(r["name"])))
-        av, det = availability_of(inj)
+        av, det = availability_of(inj, ctx.avail, team.id)
         pid = match_player(ctx.s, r["name"], [team.id])
         return {"player_id": pid, "name": r["name"], "headshot_url": r.get("headshot_url"), "jersey": r.get("jersey"),
                 "position": r.get("position"), "role": role, "availability": av, "injury_detail": det, "proj_min": None,

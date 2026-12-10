@@ -184,6 +184,7 @@ class InjuryRec(BaseModel):
     detail: str | None = None
     comment: str | None = None
     position: str | None = None
+    game_date: date | None = None  # the game the line is for, when the source says (the official report lists two days)
     source_published_at: datetime | None = None
 
 

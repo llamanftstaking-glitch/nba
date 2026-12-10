@@ -233,7 +233,10 @@ class InjurySnapshot(Base):
     source_id: Mapped[str | None] = mapped_column(String(40))
     ingested_at: Mapped[datetime] = _ts(default=utcnow, index=True)
     schema_version: Mapped[int] = mapped_column(Integer, default=SCHEMA_VERSION)
-    quality: Mapped[str] = mapped_column(String(16), default="ok")  # ok | unmatched
+    quality: Mapped[str] = mapped_column(String(16), default="ok")  # ok | unmatched | ambiguous | pending | unparsed
+    # The game the line is for, when the source says. The official report covers today and tomorrow, so one player can
+    # have two lines in one batch; null (ESPN, older rows) means the line is not tied to a game.
+    game_date: Mapped[date | None] = mapped_column(Date)
 
 
 class OddsSnapshot(Base):

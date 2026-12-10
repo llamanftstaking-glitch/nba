@@ -21,9 +21,12 @@ The policy is the constant `RISK_POLICY` in `apps/api/gizer/research.py`, applie
 * No verified market quote with a price, or the quote was not re-verified within 12 hours.
 * No injury snapshot within 8 hours; box-score history more than 3 days behind completed games.
 * The player is listed out / suspended / injured reserve.
+* The team's injury report is not yet submitted (D-048), or a line of it could not be read or matched to one player
+  (D-050): availability cannot be confirmed. Player records need their own team's report, game records both teams'.
 * |model probability − break-even| > 10 percentage points — treated as model or data error, not opportunity.
 
-* A record whose **only** failures are freshness failures is classified `stale` rather than `rejected`.
+* A record whose **only** failures are freshness failures (stale data, or a team report not submitted or unreadable)
+  is classified `stale` rather than `rejected`.
 
 ## Qualifying price band (added in 1.1)
 

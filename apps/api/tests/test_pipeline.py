@@ -209,6 +209,36 @@ def test_team_without_a_submitted_injury_report_is_held_back():
     assert not any(any(words in r for r in (x.rejection_reasons or [])) for x in other)
 
 
+def test_team_with_an_unreadable_report_line_is_held_back_and_available_costs_nothing():
+    """Audit B3/B4: a report line that could not be read holds its team back (classed stale: recoverable, like a team
+    that has not submitted). B14: a player the league lists as Available is not an "unresolved availability" note."""
+    from gizer.ingestion import UNREADABLE
+    t = STATE["teams"]
+    now = STATE["now"] + timedelta(hours=5)
+    import uuid
+    b = uuid.uuid4().hex
+    with gdb.session_scope() as s:
+        cleared = s.scalar(select(gdb.Player).where(gdb.Player.team_id == t[4]).order_by(gdb.Player.id))
+        s.add(gdb.InjurySnapshot(batch_id=b, player_id=None, player_name="(unreadable report line)", team_id=t[2],
+                                 status=UNREADABLE, provider="nba_official", quality="unparsed",
+                                 ingested_at=now - timedelta(minutes=2), source_published_at=now - timedelta(minutes=2)))
+        s.add(gdb.InjurySnapshot(batch_id=b, player_id=cleared.id, player_name=cleared.name, team_id=t[4], status="Available",
+                                 provider="nba_official", ingested_at=now - timedelta(minutes=2)))
+        cleared_name = cleared.name
+    for i in range(4):
+        add_quotes(f"S{i}", t[2 * i], t[2 * i + 1], spread=-5.5, total=229.5, at=now - timedelta(minutes=1))
+    res = R.publish_edition(SLATE, "update", now=now)
+    words = "could not be read or matched"
+    with gdb.session_scope() as s:
+        rows = list(s.scalars(select(gdb.Selection).where(gdb.Selection.edition_id == res["id"])))
+    s1 = [x for x in rows if x.game_id == "S1"]
+    s0 = [x for x in rows if x.game_id == "S0"]
+    assert s1 and s0
+    assert all(x.classification not in R.QUALIFIED and any(words in r for r in (x.rejection_reasons or [])) for x in s1)
+    assert not any(any(words in r for r in (x.rejection_reasons or [])) for x in s0)
+    assert not any(f"{cleared_name} (Available)" in " ".join(x.evidence["opposing"]) for x in rows)
+
+
 def test_predictions_freeze_at_tipoff():
     after_tip = STATE["tipoff"] + timedelta(minutes=5)
     add_injuries([], at=after_tip - timedelta(minutes=1))

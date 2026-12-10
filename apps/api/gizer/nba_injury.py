@@ -30,11 +30,13 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from .providers import BaseProvider, InjuryRec, ProviderDisabled, ProviderError
+from .providers import TEAMS, BaseProvider, InjuryRec, ProviderDisabled, ProviderError
 
 ET = ZoneInfo("America/New_York")
 STATUSES = ("Out", "Doubtful", "Questionable", "Probable", "Available")
 NOT_SUBMITTED = "Not Yet Submitted"
+UNREADABLE = "Unreadable"  # a status line this parser could not read: the team is held back, nothing is guessed
+TEAM_NAMES = tuple(sorted((name for _, _, name, _ in TEAMS), key=len, reverse=True))
 MAX_PROBES = 12          # quarter-hour slots tried per refresh: three hours back from now
 PROVIDER = "nba_official"
 
@@ -44,10 +46,14 @@ _DATE = re.compile(r"(\d{2}/\d{2}/\d{4})")
 _TIME = re.compile(r"(\d{2}:\d{2})\s*\(ET\)")
 _MATCHUP = re.compile(r"\b([A-Z]{2,4}@[A-Z]{2,4})\b")
 _STATUS_TOKEN = re.compile(r"\s{2,}(Out|Doubtful|Questionable|Probable|Available)(?:\s{2,}(.*))?$")
-# Surnames may start with a lowercase particle ("de Larrea", "van Vleet") and may carry a suffix ("Pippen Jr.").
-_LAST = r"(?:(?:de|van|da|di|du|la|le|von) )?[A-Z][A-Za-z'.\-]+(?: [A-Z][A-Za-z'.\-]+)*"
-_FIRST = r"[A-Z][A-Za-z'.\-]*(?: [A-Z][A-Za-z'.\-]+)*"
-_PLAYER_TOKEN = re.compile(rf"({_LAST}(?:, (?:Jr|Sr|II|III|IV)\.?)?,\s*{_FIRST})\s*$")
+# Names are matched with Unicode letter classes (accents, apostrophes, hyphens). A surname may open with one or more
+# lowercase particles ("de Larrea", "de la Cruz", "van der Berg") and may carry a suffix ("Pippen Jr.").
+_UP = r"[^\W\d_a-z]"
+_WORD = rf"{_UP}(?:[^\W\d_]|['.\-\u2019])*"
+_PARTICLE = r"(?:de|del|della|van|der|den|da|di|dos|du|la|le|von|st\.?)"
+_LAST = rf"(?:{_PARTICLE} )*{_WORD}(?: (?:{_PARTICLE} )*{_WORD})*"
+_FIRST = rf"{_WORD}(?: {_WORD})*"
+_PLAYER_TOKEN = re.compile(rf"({_LAST}(?:,? (?:Jr|Sr|II|III|IV|V)\.?)?,\s*{_FIRST})\s*$")
 _REASON_START = re.compile(r"^(Injury/Illness|G League|Personal|Not With Team|League Suspension|Return to Competition"
                            r"|Trade Pending|Coach's Decision|Rest|Concussion)")
 
@@ -81,18 +87,32 @@ def display_name(listed: str) -> str:
     return f"{first.strip()} {last.strip().rstrip(',')}".strip() if last else listed.strip()
 
 
+def _split_team(before: str) -> tuple[str | None, str]:
+    """('Atlanta Hawks', 'Dort, Luguentz') from the text left of the status word. The team is recognised by name (one
+    of the 30), so a single space between the two columns cannot glue the team onto the surname."""
+    b = before.strip()
+    for name in TEAM_NAMES:
+        if b.startswith(name) and (len(b) == len(name) or b[len(name)].isspace()):
+            return name, b[len(name):].strip()
+    return None, b
+
+
 def parse_report(text: str) -> dict:
-    """{"published_at": aware datetime, "entries": [...], "not_submitted": [team names]}. Raises ValueError when the
-    header is missing. Parsed by tokens, not columns: later pages drop the leading date column, so offsets drift.
+    """{"published_at": aware datetime, "entries": [...], "not_submitted": [team names], "pending": [{team_name,
+    game_date, matchup}], "unparsed": [{team_name, game_date, matchup, line}]}. Raises ValueError when the header is
+    missing. Parsed by tokens, not columns: later pages drop the leading date column, so offsets drift.
     Per line: date / time / matchup by pattern (carried forward when absent); the status word; the "Last, First" name
-    just before it; the team is the text between the matchup and the player; the reason is the text after the status,
-    joined with the fragments wrapped above and below."""
+    just before it; the team is the known team name before the player; the reason is the text after the status,
+    joined with the fragments wrapped above and below.
+    A line that carries a status word but no readable player (or an unknown team) is never folded into a neighbour's
+    reason: it goes to `unparsed`, and the caller holds that team back."""
     head = _HEADER.search(text)
     if not head:
         raise ValueError("injury report header not found")
     published = datetime.strptime(f"{head.group(1)} {head.group(2)} {head.group(3)}", "%m/%d/%y %I:%M %p").replace(tzinfo=ET)
     entries: list[dict] = []
-    not_submitted: list[str] = []
+    pending_teams: list[dict] = []
+    unparsed: list[dict] = []
     game_date = matchup = team = None
     pending: list[str] = []
     for raw in text.splitlines():
@@ -105,44 +125,50 @@ def parse_report(text: str) -> dict:
             mm, dd, yyyy = m_date.group(1).split("/")
             game_date = f"{yyyy}-{mm}-{dd}"
         if m_mu:
+            if m_mu.group(1) != matchup:
+                team = None      # a new game: the team must be printed again, never carried over from the last game
             matchup = m_mu.group(1)
         rest = line[m_mu.end():] if m_mu else (line[m_time.end():] if m_time else line)
         if _NOT_SUBMITTED.search(line):
             tname = rest.split("NOT YET SUBMITTED")[0].strip()
             if tname:
                 team = tname
-            if team:
-                not_submitted.append(team)
+            if team in TEAM_NAMES:
+                pending_teams.append({"team_name": team, "game_date": game_date, "matchup": matchup})
+            else:
+                unparsed.append({"team_name": None, "game_date": game_date, "matchup": matchup, "line": stripped[:160]})
             pending = []
             continue
         st = _STATUS_TOKEN.search(rest)
         if st:
-            before = rest[: st.start()]
-            pl = _PLAYER_TOKEN.search(before)
-            if pl:
-                tname = before[: pl.start()].strip()
-                if tname and not tname.endswith(","):
-                    team = tname
+            tname, name_part = _split_team(rest[: st.start()])
+            pl = _PLAYER_TOKEN.fullmatch(name_part) if name_part else None
+            if tname:
+                team = tname
+            if pl and team:
                 reason = (st.group(2) or "").strip()
                 if pending:
                     reason = " ".join([*pending, reason]).strip()
                     pending = []
-                entries.append({"game_date": game_date, "matchup": matchup, "team_name": team or "",
+                entries.append({"game_date": game_date, "matchup": matchup, "team_name": team,
                                 "listed_name": pl.group(1).strip(), "player_name": display_name(pl.group(1)),
                                 "status": st.group(1), "reason": reason or None})
-                continue
+            else:
+                unparsed.append({"team_name": team, "game_date": game_date, "matchup": matchup, "line": stripped[:160]})
+                pending = []
+            continue
         frag = rest.strip()
         if not frag:
             continue
-        # A team name only ever appears on a player line or a NOT YET SUBMITTED line, so any other text is a wrapped
-        # piece of a reason: before its player when it opens one, after it otherwise.
+        # Any other text is a wrapped piece of a reason: before its player when it opens one, after it otherwise.
         if _REASON_START.match(frag) or not entries or (entries[-1]["reason"] is None and pending):
             pending.append(frag)
         elif entries[-1]["reason"] is None:
             entries[-1]["reason"] = frag
         else:
             entries[-1]["reason"] = f"{entries[-1]['reason']} {frag}"
-    return {"published_at": published, "entries": entries, "not_submitted": not_submitted}
+    return {"published_at": published, "entries": entries, "pending": pending_teams, "unparsed": unparsed,
+            "not_submitted": [p["team_name"] for p in pending_teams]}
 
 
 class NbaInjuryReportProvider(BaseProvider):
@@ -194,12 +220,28 @@ class NbaInjuryReportProvider(BaseProvider):
             self.last_report = rep
             rid = f"nba:{d}_{slot}"
             pub = rep["published_at"]
+            def gd(v):
+                return datetime.strptime(v, "%Y-%m-%d").date() if v else None
+
             out = [InjuryRec(provider=self.name, source_id=rid, player_name=e["player_name"], team_id=None,
                              team_name=e["team_name"] or None, status=e["status"], detail=e["reason"],
-                             comment=e["matchup"], source_published_at=pub) for e in rep["entries"]]
-            out += [InjuryRec(provider=self.name, source_id=rid, player_name=f"{t} (injury report not yet submitted)",
-                              team_id=None, team_name=t, status=NOT_SUBMITTED, source_published_at=pub)
-                    for t in dict.fromkeys(rep["not_submitted"])]
+                             comment=e["matchup"], game_date=gd(e["game_date"]), source_published_at=pub)
+                   for e in rep["entries"]]
+            seen = set()
+            for t in rep["pending"]:
+                k = (t["team_name"], t["game_date"])
+                if k in seen:
+                    continue
+                seen.add(k)
+                out.append(InjuryRec(provider=self.name, source_id=rid, player_name=f"{t['team_name']} (injury report not yet submitted)",
+                                     team_id=None, team_name=t["team_name"], status=NOT_SUBMITTED, comment=t["matchup"],
+                                     game_date=gd(t["game_date"]), source_published_at=pub))
+            # A line that could not be read is kept as a line, with whatever team and game it belongs to, so research
+            # holds that team (or, with no team, the whole report) back instead of reading it as "nobody listed".
+            out += [InjuryRec(provider=self.name, source_id=rid, player_name="(unreadable report line)", team_id=None,
+                              team_name=u["team_name"], status=UNREADABLE, detail=u["line"], comment=u["matchup"],
+                              game_date=gd(u["game_date"]), source_published_at=pub) for u in rep["unparsed"]]
+            self.last_skipped = [u["line"] for u in rep["unparsed"]]
             if not out:
                 raise ProviderError(f"{self.name}: the report at {slot} ET lists no team")
             return out
