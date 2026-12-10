@@ -327,12 +327,17 @@ _SUMMARY_MEMO: dict[tuple, dict] = {}
 _OVERALL: dict[str, tuple] = {}
 
 
+def ledger_state(s) -> tuple:
+    """Identity of the paper ledger's contents: newest id, count and time of both append-only tables."""
+    return (tuple(s.execute(select(func.max(PaperTicket.id), func.count(PaperTicket.id), func.max(PaperTicket.created_at))).one()),
+            tuple(s.execute(select(func.max(PaperSettlement.id), func.count(PaperSettlement.id), func.max(PaperSettlement.settled_at))).one()))
+
+
 def overall_summary(s) -> dict:
     """`summarize` over every paper ticket with its current settlement, for Home. Both tables are append-only, so the
     newest ticket id and the newest settlement id identify the state of the ledger: while they are unchanged the
     stored summary is returned without reading thousands of tickets again."""
-    state = (tuple(s.execute(select(func.max(PaperTicket.id), func.count(PaperTicket.id), func.max(PaperTicket.created_at))).one()),
-             tuple(s.execute(select(func.max(PaperSettlement.id), func.count(PaperSettlement.id), func.max(PaperSettlement.settled_at))).one()))
+    state = ledger_state(s)
     hit = _OVERALL.get("all")
     if hit is not None and hit[0] == state:
         return dict(hit[1])

@@ -16,7 +16,7 @@ from . import modeling as M
 from .config import ET, get_settings
 from .db import (AgentExecution, Combo, Edition, Game, Heartbeat, InjurySnapshot, Job, ModelEvaluation, ModelVersion, ProviderCall,
                  OddsSnapshot, PaperSettlement, PaperTicket, Player, PlayerBox, Prediction, ResearchEvent, ResearchFinding, Selection, Team, get_setting, session_scope, set_setting, utcnow)
-from .ledger import ALL_ENGINES, LedgerError, create_ticket, exposure_report, overall_summary, results_report
+from .ledger import ALL_ENGINES, LedgerError, create_ticket, exposure_report, ledger_state, overall_summary, results_report
 from .research import (ENGINES, MARKET_STAT, QUALIFIED, RISK_POLICY, evaluate_combo, leg_summary, slip_tiers)
 from .providers import season_for_date
 from .security import (COOKIE, SECURITY_HEADERS, ApiError, Principal, RateLimiter, audit, client_ip, current_user,
@@ -113,7 +113,7 @@ def clear_caches() -> None:
     v3, core = sys.modules[__package__ + ".api_v3"], sys.modules[__package__ + ".api_core"]
     from . import ledger
     from . import markets as MK
-    for c in (_SEL_CACHE, _STAMP_CACHE, v3._PROP_CACHE, core._KALSHI_ROWS, ledger._SUMMARY_MEMO, ledger._OVERALL, MK.OPEN_COUNTS_CACHE):
+    for c in (_RESULTS, _SEL_CACHE, _STAMP_CACHE, v3._PROP_CACHE, core._KALSHI_ROWS, ledger._SUMMARY_MEMO, ledger._OVERALL, MK.OPEN_COUNTS_CACHE):
         c.clear()
 
 
@@ -566,7 +566,7 @@ def command_center(date: str | None = None):
     with session_scope() as s:
         v = View(s, d)
         inj = v.injuries_for(v.latest.published_at if v.latest and d < ingestion.today_et() else None)
-        cards = [game_card(v, g, inj) for g in v.games]
+        cards = stamp_cached(s, ("cards", "home", d), lambda: [game_card(v, g, inj) for g in v.games])
         sels = v.selections()
         combos = v.current_combos()
         hc = [v.sel(x) for x in sels if x.classification == "high_confidence" and x.rank_in_game and x.id not in v.inv_sel]
@@ -611,7 +611,8 @@ def games_list(date: str | None = None):
     with session_scope() as s:
         v = View(s, d)
         inj = v.injuries_for()
-        return {"date": d, "games": [game_card(v, g, inj) for g in v.games]}
+        # every card of the slate, reused until any research table changes (the warmer rebuilds it when one does)
+        return {"date": d, "games": stamp_cached(s, ("cards", "games", d), lambda: [game_card(v, g, inj) for g in v.games])}
 
 
 def _team_form(s, tid: int, before: date) -> dict:
@@ -955,6 +956,9 @@ def paper_list(status: str | None = None, engine: str | None = None, date_from: 
         return {"items": [ticket_dict(t, cur.get(t.id)) for t in ts[offset:offset + limit]], "total": len(ts)}
 
 
+_RESULTS: dict[tuple, dict] = {}
+
+
 @api.get("/results")
 def results(date_from: str | None = None, date_to: str | None = None, season: str | None = None,
             engine: str | None = None, market: str | None = None, classification: str | None = None,
@@ -987,8 +991,16 @@ def results(date_from: str | None = None, date_to: str | None = None, season: st
             if t is None:
                 raise ApiError(404, "not_found", "Team not found.")
             f.append(text("legs @> cast(:tm as jsonb)").bindparams(tm=js({"team_id": t.id})))
-        rep = results_report(s, f, limit, offset)
-        rep["items"] = [ticket_dict(t, st) for t, st in rep.pop("rows")]
+        # The report reads every ticket and settlement. It is kept per request while the ledger is unchanged.
+        ck = (date_from, date_to, season, engine, market, classification, model_version_id, team, player_id, limit, offset,
+              ledger_state(s))
+        rep = _RESULTS.get(ck)
+        if rep is None:
+            rep = results_report(s, f, limit, offset)
+            rep["items"] = [ticket_dict(t, st) for t, st in rep.pop("rows")]
+            if len(_RESULTS) >= 24:
+                _RESULTS.clear()
+            _RESULTS[ck] = rep
         return rep
 
 
@@ -1332,6 +1344,12 @@ def warm_read_caches() -> bool:
         v.selections()
         v3.prop_rows(s, v)
         _WARM["stamp"] = stamp
+    # the two slate screens and the paper results, through the same functions the routes use
+    for build in (lambda: command_center(None), lambda: games_list(None), lambda: results(limit=50, offset=0)):
+        try:
+            build()
+        except Exception:   # one screen failing to warm must not stop the others
+            pass
     return True
 
 

@@ -25,7 +25,12 @@ Home's data call 11 to 18 s, the Parlay Builder slate 8 to 9 s. Almost all of it
   empties it); the database now returns only the latest per player, market, book, line and side. A background
   warmer in each API process rebuilds today's selections and props table when the data changes, so a page load does
   not pay for it. The props cache keeps 6 data states instead of 24 (memory).
-* Backend suite 285 passed. Not yet looked at: the size of Home's answer (245 KB).
+* Released 2026-12-10 16:49 ET (`6dd5d28`, parts 1 to 4). Measured after it on production, same method, second and
+  third call: Home 1.5 to 2.1 s (was 11 to 18), Parlay Builder slate 0.1 s (was 8 to 9), Player Props 0.09 s once
+  built and 3.9 s to build (was 9 to 17), Today's Games 0.9 to 1.3 s, Results 1.4 to 1.6 s.
+* Fifth part, NOT released: the slate's game cards (Home, Today's Games) and the Results report are kept while the
+  data they are built from is unchanged, and the warmer rebuilds them in the background when it changes.
+* Backend suite 285 passed. Not yet looked at: the size of Home's answer (245 KB); times in a browser on a phone.
 
 ## 0.11.0 screens, first part, and the release gate in CI. DEPLOYED 2026-12-10 (`aecd7d1`)
 * Parlay Builder: owner-only **"Fetch FanDuel for all games"** beside the per-game fetch. Shows games fetched, credits
