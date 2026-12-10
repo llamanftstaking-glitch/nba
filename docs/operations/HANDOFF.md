@@ -13,6 +13,30 @@ repeated here), then `PROJECT-STATE.md`. Status words are used as defined in `CL
 | The Odds API key | Entered by the owner in Settings on 12-07 (D-045). FanDuel fetch on production NOT VERIFIED |
 | Repository | Still public. Owner decided to make it private: follow `RUNBOOK.md` → "Private repository" BEFORE flipping it |
 
+## 1a. Mac session, 2026-12-10: audit fixes on `main`, NOT released (for the cloud session doing B1)
+
+Done from `AUDIT-2026-12-09.md` section 7, in order, each with tests: B2 B3 B4 B7 B9 B13 B14 (D-050); O1 O2; S1
+(updater half) S2 S3 S4; F1 to F13; B5 B6 B8 B10 B11 B12 B15 B16 B17 B19; O6; the documentation pass. Also D-051
+(daily two-market Odds API fetch) and the "Fetch FanDuel for all games" button. Details: `CHANGELOG.md`.
+Backend 284 passed; browser smoke 3942 passed, 0 failed (plus two new checks since).
+
+What B1 should know:
+* Decision numbers D-050, D-051 and D-052 are taken. D-052 (1) records the owner's answer for B1: tickets use
+  risk-approved records only.
+* A team that has not submitted its report, or has an unreadable report line, now makes its records `stale` (they
+  were `rejected`), so `HELD_BACK` in `api_parlay.py` already drops them. The other B1 cases are untouched.
+* Read availability through `ingestion.Availability(s, game_date)` (`.by_player`, `.held(team_id)`,
+  `.status(player_id, team_id)`), not `latest_injuries(s)` keyed by player: one report now holds two game dates.
+  `api_parlay.py:201, 339, 728` still use the old form (they read today's lines by default, which is right for
+  today's slate) and were left for you.
+* I changed two small places in `api_parlay.py`, both above the ticket builder: `_queue_update_edition` (own dedupe
+  key, B6) and the note text in `parlay_odds_api_refresh_all`. Nothing inside `build_ticket` or `evaluate_slip`.
+* Migration `0011_injury_game_date` is new: a release containing it cannot be rolled back automatically (audit O3).
+* Waiting on B1 before they are built: the "Build ticket" panel, the results (receipt) page for built tickets, the
+  builder options (overs only, one leg per game, long-absence exclusion) and the per-leg nearby-lines view. They all
+  sit on `build_ticket`.
+* Not done from the audit: B18, F14, F15 (owner decision), S5 to S14, O3 to O5, O8, and the Kalshi half of B5.
+
 ## 2. Things to watch (found 2026-12-09)
 
 **Full audit: `docs/operations/AUDIT-2026-12-09.md`; start with its section 7 (order of work). The complete report
