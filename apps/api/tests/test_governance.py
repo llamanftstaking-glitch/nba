@@ -2,6 +2,8 @@
 import os
 import re
 
+import pytest
+
 from gizer import jobs, research
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
@@ -42,11 +44,25 @@ def test_governing_files_exist():
 
 def test_product_source_has_no_certainty_marketing():
     banned = re.compile(r"guaranteed winner|free money|risk-free bet|can't lose|sure thing", re.I)
-    for base, _, files in os.walk(os.path.join(ROOT, "apps", "web", "app")):
-        for fn in files:
-            if fn.endswith((".tsx", ".ts")):
-                with open(os.path.join(base, fn), encoding="utf-8") as f:
-                    assert not banned.search(f.read()), fn
+    for part in ("app", "components", "lib"):               # every source directory of the web app, not only the pages
+        for base, _, files in os.walk(os.path.join(ROOT, "apps", "web", part)):
+            for fn in files:
+                if fn.endswith((".tsx", ".ts")):
+                    with open(os.path.join(base, fn), encoding="utf-8") as f:
+                        assert not banned.search(f.read()), fn
+
+
+def test_one_forbidden_vocabulary_list_for_research_jarvis_and_knowledge():
+    """Audit B18: three lists disagreed ("lock" alone passed in research and JARVIS text)."""
+    from gizer import cortex, jarvis, research, vocabulary
+    assert cortex.FORBIDDEN is vocabulary.FORBIDDEN_RE and jarvis.forbidden_in is vocabulary.forbidden_in
+    for bad in ("This is a lock.", "LOCKED in", "a sure thing", "risk free", "Risk-Free", "can't lose", "Guaranteed"):
+        assert vocabulary.forbidden_in(bad), bad
+        with pytest.raises(ValueError, match="RULE 07"):
+            research.assert_no_forbidden_language(bad)
+    for fine in ("3 blocks and a steal", "shot clock violation", "unlocks the offense", "Lockett scored 12", "lock-down defender?"[:0], ""):
+        assert vocabulary.forbidden_in(fine) is None, fine
+    research.assert_no_forbidden_language("Model estimate 61%; paper research only.")
 
 
 def test_top_picks_use_main_lines_and_rank_best_value_first(monkeypatch):

@@ -1,5 +1,15 @@
 # Changelog
 
+## Shared forbidden-vocabulary list (audit B18) and a slow-request log. NOT released
+* `gizer/vocabulary.py`: one list and one whole-word check for research summaries, scanner reasons, JARVIS briefings
+  and knowledge records. "lock", "locks" and "locked" are now caught in research and briefing text (they were only
+  caught in knowledge records); "block", "clock" and "unlock" are not. Not covered: the assistant's streamed chat
+  answers are still not checked (text already sent cannot be taken back; that needs its own design).
+* The governance scan of the web source covers `components` and `lib` as well as `app`.
+* The API logs one line for any request that takes a second or longer (method, path without query, status, seconds),
+  so load times can be read from real traffic in the container log instead of by running a second copy of the app.
+* Backend suite 287 passed.
+
 ## Page load time: Home and Parlay Builder. NOT released
 Measured on production data on 2026-12-10 (server-side, one request at a time, while an edition was being built):
 Home's data call 11 to 18 s, the Parlay Builder slate 8 to 9 s. Almost all of it was five queries.

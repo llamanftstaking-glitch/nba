@@ -32,6 +32,12 @@ api = APIRouter(prefix="/api/v1", dependencies=[Depends(current_user)])
 _limiter = RateLimiter()
 
 
+import logging as _logging  # noqa: E402
+import time as _time  # noqa: E402
+
+SLOW_REQUEST_S = 1.0
+_slow_log = _logging.getLogger("uvicorn.error")   # uvicorn's own logger, so the line reaches the container log
+
 _NO_BUMP_PREFIX = ("/api/v1/jarvis", "/api/v1/auth/")
 _NO_BUMP = {"/api/v1/process/check", "/api/v1/parlay/slip/evaluate", "/api/v1/parlay/ticket/build"}
 
@@ -49,7 +55,12 @@ async def _mw(request: Request, call_next):
     if not _limiter.allow(client_ip(request)):
         resp = JSONResponse({"error": {"code": "rate_limited", "message": "Too many requests."}}, status_code=429)
     else:
+        t0 = _time.monotonic()
         resp = await call_next(request)
+        took = _time.monotonic() - t0
+        if took >= SLOW_REQUEST_S and not request.url.path.endswith("/stream"):
+            # path only (never the query string or a body): enough to see which screen was slow, and when
+            _slow_log.warning("slow request %.1fs %s %s -> %s", took, request.method, request.url.path, resp.status_code)
         # Something a signed-in person did (a manual market, a ticket, a setting) must show at once in every API
         # process, not after the read caches' time floor: a successful write moves the marker those caches check.
         # Read-only POSTs (they only take a body) and the assistant's conversation do not.

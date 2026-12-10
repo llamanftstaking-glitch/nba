@@ -663,7 +663,7 @@ def run_briefing(kind: str, d: date | None = None, now: datetime | None = None) 
                 resp = stream.get_final_message()
             cost = ai_budget.settle(uid, resp.usage, getattr(resp, "_request_id", None))
             out = _text_of(_blocks(resp.content)).strip()
-            if out and resp.stop_reason == "end_turn" and not any(w in out.lower() for w in FORBIDDEN):
+            if out and resp.stop_reason == "end_turn" and forbidden_in(out) is None:
                 text_out, generator = out, model
         except BudgetDenied:
             pass                                    # stay deterministic; data work is never blocked by the AI budget
@@ -680,4 +680,4 @@ def run_briefing(kind: str, d: date | None = None, now: datetime | None = None) 
     return {"created": True, "id": bid, "generator": generator, "cost_usd": cost}
 
 
-FORBIDDEN = ("guaranteed", "risk-free", "free money", "cannot lose", "sure thing", " lock ")
+from .vocabulary import forbidden_in  # noqa: E402  (one shared list: gizer/vocabulary.py)

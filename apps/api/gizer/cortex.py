@@ -33,7 +33,7 @@ DEPARTMENTS = {
 }
 KINDS = ("rule", "statistic", "offense", "defense", "role", "concept", "context", "market", "method", "live")
 VERIFICATIONS = ("checked_against_source", "authored_not_checked")
-FORBIDDEN = re.compile(r"\b(lock|locks|locked|guaranteed|free money|risk-free|cannot lose|sure thing)\b", re.I)
+from .vocabulary import FORBIDDEN_RE as FORBIDDEN  # noqa: E402  (one shared list: gizer/vocabulary.py)
 REQUIRED = ("slug", "department", "kind", "title", "summary", "body", "limitations", "observable_in_our_data", "data_gaps",
             "ruleset", "sources", "verification")
 # Everyday wording -> the terms the library uses. Small and hand-kept; it widens a query, it never invents a record.

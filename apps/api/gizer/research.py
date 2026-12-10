@@ -23,8 +23,8 @@ from .simulation import joint_probability, seed_for
 
 QUALIFIED = ("high_confidence", "standard")
 ENGINES = {2: "DOUBLE", 3: "TRIPLE", 4: "QUAD", 5: "FIVE", 6: "SIX"}
-FORBIDDEN_PHRASES = ("guaranteed", "free money", "risk-free", "risk free", "cannot lose", "can't lose", "lock of",
-                     "sure thing")
+from .vocabulary import FORBIDDEN_WORDS as FORBIDDEN_PHRASES  # noqa: E402,F401  (one shared list: gizer/vocabulary.py)
+from .vocabulary import forbidden_in  # noqa: E402
 
 # Version-controlled risk policy. Changing it requires a commit; no agent or LLM can alter it at runtime.
 RISK_POLICY = {
@@ -837,10 +837,9 @@ def _canon(o) -> str:
 
 
 def assert_no_forbidden_language(text: str):
-    low = text.lower()
-    for ph in FORBIDDEN_PHRASES:
-        if ph in low:
-            raise ValueError(f"forbidden certainty language in published research: '{ph}' (RULE 07)")
+    ph = forbidden_in(text)
+    if ph:
+        raise ValueError(f"forbidden certainty language in published research: '{ph}' (RULE 07)")
 
 
 def publish_edition(d: date, kind: str = "morning", now: datetime | None = None) -> dict:
