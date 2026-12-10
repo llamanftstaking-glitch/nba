@@ -45,6 +45,7 @@ import type {
   TeamListItem,
   Ticket,
   OddsApiRefresh,
+  OddsApiRefreshAll,
   ParlayCompare,
   ParlayMarketsResponse,
   ParlayPlayerResearch,
@@ -299,6 +300,8 @@ export const api = {
   parlayDeleteSlip: (id: number) => post<{ id: number; deleted: boolean }>(`/parlay/slips/${id}/delete`),
   /** Owner only: one on-demand FanDuel fetch for one game through The Odds API (free tier, credit-capped). */
   parlayOddsApiRefresh: (gameId: string) => post<OddsApiRefresh>(`/parlay/games/${encodeURIComponent(gameId)}/odds-api/refresh`),
+  /** Owner only: FanDuel for every game of the date not yet started. The API refuses before spending when credits do not cover all of them. */
+  parlayOddsApiRefreshAll: (date?: string) => post<OddsApiRefreshAll>("/parlay/odds-api/refresh-all", { date: date ?? null }),
   scanners: async (): Promise<ScannerItem[]> => {
     const r = await get<ScannerItem[] | { items: ScannerItem[] }>("/scanners");
     return Array.isArray(r) ? r : (r.items ?? []);

@@ -1202,6 +1202,19 @@ export type SlipEvaluation = {
   notes?: string[];
 };
 export type SavedSlip = { id: number; name: string; legs: SlipLegRef[]; snapshot: SlipEvaluation | null; created_at: string };
+/** Owner only: one request per game not yet started. `available` false with a `reason` when nothing was requested. */
+export type OddsApiRefreshAll = {
+  available: boolean;
+  reason?: string | null;
+  games: { game_id: string; label: string; available: boolean; reason?: string | null; odds_rows_appended?: number | null }[];
+  games_fetched?: number;
+  odds_rows_appended?: number;
+  credits_estimated?: number;
+  credits_remaining?: number;
+  credits_needed?: number;
+  edition_queued?: boolean;
+  note?: string;
+};
 export type OddsApiRefresh = { available: boolean; reason?: string; odds_rows_appended?: number; observations?: number; credits_estimated?: number };
 
 export type ScannerRun = { id?: number; at: string | null; date?: string; trigger?: string | null; games: number; markets: number; qualified: number; rejected: number; missing_data: number; duration_ms: number | null; summary?: unknown };

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0 screens, first part, and the release gate in CI. NOT released
+* Parlay Builder: owner-only **"Fetch FanDuel for all games"** beside the per-game fetch. Shows games fetched, credits
+  used and left, and the server's note; disabled with the reason in visible text while FanDuel is not connected.
+  The "Build ticket" panel is not built: it waits for the ticket-builder gate (audit B1, cloud session).
+* CI (audit O6): a browser job runs the whole smoke suite against the fixture API with a pinned Playwright; the web
+  job runs eslint and the sign-in redirect check; a job runs the updater's own tests. The updater still requires
+  only `api`, `web`, `secrets`, `images` by name, and any failed check on a commit blocks its release.
+
 ## Audit 2026-12-09 fixes, part 5: display and logic items (F1 to F13, B5, B6, B8, B10 to B12, B15 to B17, B19). NOT released
 Screens
 * **Prop drawer (F1).** The model probability is shown with the side, line and book it is an estimate of, and is

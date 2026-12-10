@@ -1895,6 +1895,10 @@ function parlayRoute(method, path, q, body, role) {
       SLIPS.splice(i, 1);
       return { id: Number(dm[1]), deleted: true };
     }
+    if (path === "/parlay/odds-api/refresh-all") {
+      if (role !== "owner") return OWNER_ONLY();
+      return { available: false, reason: "FIXTURE: The Odds API is not configured (no key).", games: [] };
+    }
     const om = path.match(/^\/parlay\/games\/([^/]+)\/odds-api\/refresh$/);
     if (om) {
       if (role !== "owner") return OWNER_ONLY();

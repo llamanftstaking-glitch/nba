@@ -207,6 +207,7 @@ function ComparisonView({ game, books, allBooks, gameLabels, onOpenGame }: { gam
 function FanDuelFetch({ game, connected }: { game: ParlaySlateGame; connected: boolean }) {
   const me = useMe();
   const qc = useQueryClient();
+  const date = useSelectedDate();
   const m = useMutation({
     mutationFn: () => api.parlayOddsApiRefresh(game.game_id),
     onSuccess: (r) => {
@@ -216,12 +217,36 @@ function FanDuelFetch({ game, connected }: { game: ParlaySlateGame; connected: b
       }
     },
   });
+  // Every game of the slate not yet started, one request each. The API refuses before spending a credit when the
+  // month's credits do not cover them all, and says so.
+  const all = useMutation({
+    mutationFn: () => api.parlayOddsApiRefreshAll(date),
+    onSuccess: (r) => {
+      if (r.available) void qc.invalidateQueries({ queryKey: ["parlay"] });
+    },
+  });
   if (me.data?.user.role !== "owner") return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" data-testid="pp-fanduel">
-      <Button size="sm" onClick={() => m.mutate()} disabled={m.isPending} data-testid="pp-fanduel-fetch">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm" data-testid="pp-fanduel">
+      <Button size="sm" onClick={() => m.mutate()} disabled={m.isPending || all.isPending} data-testid="pp-fanduel-fetch">
         {m.isPending ? "Fetching…" : "Fetch FanDuel prices"}
       </Button>
+      <Button size="sm" variant="outline" onClick={() => all.mutate()} disabled={all.isPending || m.isPending || !connected} title={connected ? undefined : "FanDuel is not connected"} data-testid="pp-fanduel-fetch-all">
+        {all.isPending ? "Fetching all games…" : "Fetch FanDuel for all games"}
+      </Button>
+      {!connected && <span className="basis-full text-2xs text-muted" data-testid="pp-fanduel-all-off">All games: not available while FanDuel is not connected (enter The Odds API key in Settings).</span>}
+      {all.data && (
+        <p role="status" className={all.data.available ? "basis-full text-ink" : "basis-full text-warn"} data-testid="pp-fanduel-all-result">
+          {all.data.available
+            ? `All games: ${all.data.games_fetched ?? 0} of ${all.data.games.length} fetched, about ${all.data.credits_estimated ?? 0} credits used, ${all.data.credits_remaining ?? "an unknown number of"} left this month. ${all.data.note ?? ""}`
+            : `All games not fetched: ${all.data.reason ?? "the server gave no reason."}${all.data.credits_needed !== undefined ? ` (${all.data.credits_remaining ?? 0} credits left, ${all.data.credits_needed} needed)` : ""}`}
+        </p>
+      )}
+      {all.error && (
+        <p role="alert" className="basis-full text-bad">
+          All games not fetched: {all.error instanceof ApiError ? all.error.message : "the request failed."}
+        </p>
+      )}
       {!m.data && !m.error && <span className="text-2xs text-muted">{connected ? "One request for this game, within the free monthly credit cap." : "FanDuel is not connected; the server will say why."}</span>}
       {m.data && (
         <span role="status" className={m.data.available ? "text-ink" : "text-warn"} data-testid="pp-fanduel-result">

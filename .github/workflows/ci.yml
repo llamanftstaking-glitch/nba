@@ -39,7 +39,7 @@ jobs:
   # The rendered checks: every page in a real browser against the fixture API (service worker, wording, phone
   # widths, focus). Playwright is pinned and installed outside the project, as on a development machine.
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # the pinned Playwright supports this release; "latest" moved to one it does not
     timeout-minutes: 45
     defaults: { run: { working-directory: apps/web } }
     steps:

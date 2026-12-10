@@ -1896,6 +1896,12 @@ async function parlayFlow(page, label, errors, shot) {
 
   // --- slate: games with logos, tip-off ET, final score, per-book counts, book filters ---
   await page.locator(`${P(isMobile ? "pp-game-strip" : "pp-game-list")} [data-game-id]`).first().waitFor({ timeout: 10000 }).catch(() => {});
+  // owner only: one game, and every game not yet started (the fixture has FanDuel not connected, so "all games" is off and says why)
+  const fdAll = page.locator(P("pp-fanduel-fetch-all"));
+  if (await fdAll.count()) {
+    check(`[${label}] parlay: "Fetch FanDuel for all games" sits beside the per-game fetch`, (await page.locator(P("pp-fanduel-fetch")).count()) === 1 && /Fetch FanDuel for all games/.test(await fdAll.innerText()));
+    check(`[${label}] parlay: with FanDuel not connected the all-games fetch is disabled and the reason is visible text`, (await fdAll.isDisabled()) && /not connected/i.test(await page.locator(P("pp-fanduel-all-off")).innerText()));
+  }
   check(`[${label}] parlay: the slate lists the three fixture games`, (await page.locator(`${P(isMobile ? "pp-game-strip" : "pp-game-list")} [data-game-id]`).count()) === 3);
   const slateText = await page.locator(P(isMobile ? "pp-game-strip" : "pp-game-list")).innerText();
   check(`[${label}] parlay: tip-off in ET, a final score and team logos on the slate`, /7:00 PM ET/.test(slateText) && /FINAL/i.test(slateText) && (await page.locator(`${P(isMobile ? "pp-game-strip" : "pp-game-list")} img[alt$="logo"]`).count()) >= 4, slateText.slice(0, 120));
