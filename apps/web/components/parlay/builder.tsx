@@ -63,6 +63,11 @@ function useDesktop(): boolean {
   return on;
 }
 
+// Several parameters can change in one event (choosing a game from a scanner view sets ?game= and clears ?view=).
+// The address bar is not updated until the router has finished, so each setter in that event starts from the same
+// pending copy instead of re-reading the old address and dropping the other's change.
+let pendingParams: URLSearchParams | null = null;
+
 /** URL state: ?game=, ?view=, ?cat= (and ?date=, owned by the date selector). */
 function useParam(name: string): [string | null, (v: string | null) => void] {
   const sp = useSearchParams();
@@ -71,7 +76,13 @@ function useParam(name: string): [string | null, (v: string | null) => void] {
   const value = sp.get(name);
   const set = useCallback(
     (v: string | null) => {
-      const next = new URLSearchParams(window.location.search);
+      if (!pendingParams) {
+        pendingParams = new URLSearchParams(window.location.search);
+        queueMicrotask(() => {
+          pendingParams = null;
+        });
+      }
+      const next = pendingParams;
       if (v) next.set(name, v);
       else next.delete(name);
       const s = next.toString();

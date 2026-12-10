@@ -391,6 +391,21 @@ def test_slip_overlap_with_saved_and_logged_slips(app):
         out = {c["step"]: c for c in PC.slip_checks(cx, "moneyline", legs, NS(other_slip_ids=[ST["saved_slip"]],
                                                                              other_owner_slip_ids=[], stake=None, bankroll=None), None)}
         assert out[13]["status"] == "fail"                                                  # same game on another slip
+        # Audit F7: the slip being checked, once logged, is not "another slip". A different logged slip on the same
+        # player still is.
+        legs = [PC.resolve_leg(cx, 1, {"selection_id": ids["same_player"]})]
+        me = gdb.OwnerSlip(created_by="owner@test.local", kind="props", book="FIXTURE", legs=[
+            {k: legs[0].get(k) for k in ("game_id", "player_id", "market", "side", "line")}])
+        s.add(me); s.flush()
+        body = NS(other_slip_ids=[], other_owner_slip_ids=[], stake=None, bankroll=None)
+        out = {c["name"]: c for c in PC.slip_checks(cx, "props", legs, body, "owner@test.local")}
+        assert out["Player not on two slips"]["status"] != "fail", out["Player not on two slips"]["detail"]
+        other = gdb.OwnerSlip(created_by="owner@test.local", kind="props", book="FIXTURE", legs=[
+            {**{k: legs[0].get(k) for k in ("game_id", "player_id", "market", "side")}, "line": (legs[0].get("line") or 0) + 3}])
+        s.add(other); s.flush()
+        out = {c["name"]: c for c in PC.slip_checks(cx, "props", legs, body, "owner@test.local")}
+        assert out["Player not on two slips"]["status"] == "fail" and f"#{other.id}" in out["Player not on two slips"]["detail"]
+        s.rollback()
     finally:
         s.close()
 

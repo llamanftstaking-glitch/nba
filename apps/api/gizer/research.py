@@ -12,7 +12,7 @@ import json
 from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, func, or_, select, text
 
 from . import modeling as M
 from .config import ET, get_settings
@@ -112,10 +112,30 @@ class SlateContext:
         self.corr = ce.metrics if ce else None
         self.last_box_date = s.scalar(select(func.max(PlayerBox.game_date)))
         self.last_final_date = s.scalar(select(func.max(Game.game_date)).where(Game.status == "final", Game.game_date < d))
+        # The same two dates per team: one team's fresh box score says nothing about another team's history.
+        self.team_last_box = dict(s.execute(select(PlayerBox.team_id, func.max(PlayerBox.game_date)).group_by(PlayerBox.team_id)).all())
+        self.team_last_final: dict[int, date] = {}
+        for h, a, gd in s.execute(select(Game.home_team_id, Game.away_team_id, func.max(Game.game_date))
+                                  .where(Game.status == "final", Game.game_date < d).group_by(Game.home_team_id, Game.away_team_id)):
+            for t in (h, a):
+                if t not in self.team_last_final or gd > self.team_last_final[t]:
+                    self.team_last_final[t] = gd
         self.quote_checked_at = s.scalar(select(func.max(ProviderCall.called_at)).where(
-            ProviderCall.provider.in_(("espn", "oddsapi")), ProviderCall.ok.is_(True)))
+            ProviderCall.ok.is_(True),
+            or_(and_(ProviderCall.provider == "espn", ProviderCall.endpoint.like("%scoreboard%")),
+                and_(ProviderCall.provider == "oddsapi", ProviderCall.endpoint.like("%/odds%")))))
+        # Only calls that carry quotes count as a look at prices: the schedule list, game summaries and the injury page
+        # do not (a free events call must not keep a morning's player lines "verified" all day).
         self.provider_checked = dict(s.execute(select(ProviderCall.provider, func.max(ProviderCall.called_at)).where(
-            ProviderCall.ok.is_(True)).group_by(ProviderCall.provider)).all())
+            ProviderCall.ok.is_(True),
+            or_(ProviderCall.provider.notin_(("espn", "oddsapi")),
+                and_(ProviderCall.provider == "espn", ProviderCall.endpoint.like("%scoreboard%")),
+                and_(ProviderCall.provider == "oddsapi", ProviderCall.endpoint.like("%/odds%")))
+        ).group_by(ProviderCall.provider)).all())
+        # Per game, for the providers whose quotes are stored through `ingestion.store_odds` (see record_quote_checks).
+        from .ingestion import quote_checks
+        self.quote_checks = quote_checks(s)
+        self.quote_check_providers = {k.split("|", 1)[0] for k in self.quote_checks}
         gf, pf = M.load_games_frame(s, before=d), M.load_player_frame(s, before=d)
         self.team_state = M.live_team_state(gf, d) if not gf.empty else {"teams": {}, "league": None}
         self.player_feats = M.live_player_features(pf, d) if not pf.empty else pd.DataFrame()
@@ -179,11 +199,41 @@ def forward_validation(s) -> dict:
         if st.result not in ("win", "loss") or not t.legs:
             continue
         leg = t.legs[0]
+        if leg.get("prob") is None:
+            continue   # no stored probability: it cannot be compared with an outcome, and it is not a 0% forecast
         grp = "team" if leg["market"] in ("spread", "total", "moneyline") else "player"
         key = f"{grp}:{leg.get('model_version_id')}"
         o = out.setdefault(key, {"n": 0, "wins": 0, "p_sum": 0.0})
-        o["n"] += 1; o["wins"] += st.result == "win"; o["p_sum"] += leg.get("prob") or 0.0
+        o["n"] += 1; o["wins"] += st.result == "win"; o["p_sum"] += leg["prob"]
     return out
+
+
+def quote_verified_at(ctx, q, game) -> datetime:
+    """When the provider that supplied this quote last answered with quotes FOR THIS GAME. A provider that keeps a
+    per-game record uses it (and, with no entry for the game, only the quote's own time): a fetch for one game does
+    not re-verify another's lines. A provider without one (Kalshi, DraftKings through ESPN: every game is read on
+    each pass) uses its last successful quote-carrying call."""
+    per_game = getattr(ctx, "quote_checks", None) or {}
+    if q.provider in (getattr(ctx, "quote_check_providers", None) or ()):
+        at = per_game.get(f"{q.provider}|{game.id}") if game is not None else None
+        return max(at, q.ingested_at) if at else q.ingested_at
+    return (getattr(ctx, "provider_checked", {}).get(q.provider)
+            or (ctx.quote_checked_at if q.provider != "kalshi" else None) or q.ingested_at)
+
+
+def box_history_fresh(ctx, c: dict) -> bool:
+    """Box-score history is current for the teams this record is about. League-wide the newest box score must be
+    within the limit of the newest completed game; and each team involved must have a box score within the limit of
+    ITS last completed game: another team's fresh box score says nothing about this one's history. A team with no
+    completed game yet is not behind."""
+    limit = RISK_POLICY["max_box_staleness_days"]
+    if not (ctx.last_box_date and ctx.last_final_date and (ctx.last_final_date - ctx.last_box_date).days <= limit):
+        return False
+    g = c.get("game")
+    teams = [c.get("team_id")] if c.get("subject_type") == "player" else (
+        [g.home_team_id, g.away_team_id] if g is not None else [c.get("team_id")])
+    finals, boxes = getattr(ctx, "team_last_final", None) or {}, getattr(ctx, "team_last_box", None) or {}
+    return not any(t in finals and (boxes.get(t) is None or (finals[t] - boxes[t]).days > limit) for t in teams)
 
 
 # ---------------------------------------------------------------- GIZER GUARD (independent risk officer)
@@ -208,7 +258,7 @@ def guard(ctx: SlateContext, c: dict) -> dict:
 
     # data freshness
     fresh = 0
-    if ctx.last_box_date and ctx.last_final_date and (ctx.last_final_date - ctx.last_box_date).days <= P["max_box_staleness_days"]:
+    if box_history_fresh(ctx, c):
         fresh += 10
     else:
         reasons.append("Box-score history is stale relative to completed games (RULE 17)."); hard = True
@@ -256,7 +306,7 @@ def guard(ctx: SlateContext, c: dict) -> dict:
         oppose.append("The price was entered by the owner and has not been independently verified against a provider.")
     else:
         # freshness is judged against the last successful call to the provider that supplied THIS quote
-        checked = getattr(ctx, "provider_checked", {}).get(q.provider) or (ctx.quote_checked_at if q.provider != "kalshi" else None) or q.ingested_at
+        checked = quote_verified_at(ctx, q, c.get("game"))
         age = _hours(ctx.now, max(checked, q.ingested_at))
         if age > P["max_quote_age_hours"]:
             reasons.append(f"Market quote not re-verified for {age:.0f}h (max {P['max_quote_age_hours']}h)."); hard = True

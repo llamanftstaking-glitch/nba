@@ -22,9 +22,9 @@ UI: **Agent Operations** (per-agent last success), **Data health** (provider sta
 | Symptom | Meaning | Action |
 |---|---|---|
 | Warning "No live worker heartbeat" | worker containers down | `docker compose up -d worker research-worker` |
-| Everything "rejected: no fresh injury report" / "stale" | ESPN injuries failing or blocked | the warning on the Command Center and `/data-health` (`freshness[].refresh.last_error`) shows the last refresh error (also Agents → agent-04); check `provider_calls` for `/injuries`; ask JARVIS to refresh injuries after fixing; research correctly abstains until it recovers |
+| Everything "rejected: no fresh injury report" / "stale" | no injury snapshot is fresh: the official NBA injury report (primary, D-048) could not be read and the ESPN fallback failed too. When only some teams are held back, those teams have not submitted their report yet | the warning on the Command Center and `/data-health` (`freshness[].refresh.last_error`) shows the last refresh error (also Agents → agent-04); check `provider_calls` for provider `nba_official`, and for `espn` `/injuries`; ask JARVIS to refresh injuries after fixing; research correctly abstains until it recovers |
 | No picks, "no verified market quotes" | odds not published yet / provider down | normal early in the day; otherwise check the market agent |
-| Player props "unavailable" | no `GIZER_ODDS_API_KEY` | owner decision to obtain a key (cost approval) |
+| Player props "unavailable" | no Odds API key is configured (neither `GIZER_ODDS_API_KEY` nor a key entered in Settings), or a stored key can no longer be read | the owner enters the key in Settings (D-045); Settings shows whether one is configured and where it came from. Quotes are fetched when the owner asks and, from the release that contains D-051, once a day at 14:40 ET (`fanduel_daily`), always within the monthly credit cap |
 | Tickets stay "unresolved" | box scores not available yet | retried at 04:00 and 06:00; `gizer settle --date YYYY-MM-DD` |
 | Dead-letter jobs > 0 | a job failed 4 times | read `jobs.error`, fix cause, `gizer run-job <name>` |
 | Model shows "candidate" | failed the promotion gate | expected and safe: that family produces no qualified picks |
@@ -62,8 +62,21 @@ loader (as its own systemd job, `gizer-nba-history`) whenever it is not running.
 state: `systemctl status gizer-nba-history`.
 
 Promoting a release (from a development machine, after verification and green CI): `git push origin main:production`.
-Database migrations are forward-only; a rollback rebuilds the previous code against the newer schema, which is
-safe for the additive migrations used so far. Read the log if a rollback is reported.
+Database migrations are forward-only and are not reversed by a rollback. **A rollback across a release that added a
+migration is not expected to start.** The `migrate` service runs `alembic upgrade head` from the image being
+started (`docker-compose.yml`), and every other API service waits for it to finish successfully. After the new
+release has migrated, the database is stamped with a revision the previous code does not contain, so the previous
+image's `migrate` step stops with an error and the old `api`, `worker`, `scheduler` and `live` containers are not
+started. The updater then logs `ROLLBACK DID NOT BECOME READY` and manual action is needed: fix forward with a new
+release, or restore the database from a backup taken before the migration (destructive, owner approval). A rollback
+across a release without a migration does not meet this. Status: read from `docker-compose.yml` and
+`scripts/auto-update.sh`; **never rehearsed**, on Server M or locally. Read the log if a rollback is reported.
+
+A failed release is remembered. The updater writes the commit id to `.auto-update/failed` when a check on that
+commit concluded as failed, and when the release did not become ready. It then skips that commit on every run, even
+if the check is later re-run and passes. The file is cleared only when a newer commit is deployed successfully. To
+have the same commit considered again, remove the file (`rm .auto-update/failed`); the next run evaluates it from
+the start. `bash scripts/auto-update.sh status` shows the remembered commit as `last failed`.
 Migration 0008 (0.8.2) adds the index `ix_kalshi_snapshots_ticker_id` on `kalshi_snapshots (ticker, id)`; it is
 additive (no row changes) and its build is a one-off scan of the observation table at the first start of 0.8.2.
 

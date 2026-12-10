@@ -297,6 +297,10 @@ class EspnProvider(BaseProvider):
         # A US game day in ET can spill into the next UTC date; ESPN's `dates` parameter is ET-based.
         data = self.get_json("/scoreboard", {"dates": d.strftime("%Y%m%d")})
         games, odds = [], []
+        # A day without games is an empty list. An answer with no list at all is not "no games": it is an answer
+        # this code does not understand, and the caller's fallback should run.
+        if not isinstance(data, dict) or not isinstance(data.get("events"), list):
+            raise ProviderError("espn /scoreboard: the answer has no events list")
         try:
             for ev in data.get("events", []):
                 comp = ev["competitions"][0]

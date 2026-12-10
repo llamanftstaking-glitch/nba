@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     odds_api_key: str = ""  # The Odds API; empty => player-prop quotes are reported unavailable
     odds_api_monthly_quota: int = 500  # free tier; hard cap enforced in code
     odds_api_monthly_cost_usd: float = 0.0
+    # D-051: one scheduled fetch a day, shortly before the afternoon edition, of these Odds API markets for every game
+    # not yet started. Two markets x about 215 games a month fits the 500 free credits. Empty disables the job.
+    odds_api_daily_markets: str = "player_points,player_rebounds"
     espn_enabled: bool = True
     # ESPN's public site API (schedule, scores, summaries, injuries). D-049, owner decision 2026-12-08: the web host
     # is used because ESPN's CDN refuses Server M on site.api.espn.com; the request volume was cut at the same time.

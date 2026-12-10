@@ -542,7 +542,10 @@ def next_interval(now: datetime | None = None) -> int:
     now = now or utcnow()
     d = today_et(now)
     with session_scope() as s:
-        live = list(s.scalars(select(LiveGame.status).where(LiveGame.game_date.in_([d, d - timedelta(days=1)]))))
+        # Yesterday's games are polled until 04:00 ET (a late finish); after that a row left at "live" is a row nobody
+        # updates any more and must not keep the loop at the in-play cadence all day (D-049).
+        days = [d, d - timedelta(days=1)] if now.astimezone(ET).hour < 4 else [d]
+        live = list(s.scalars(select(LiveGame.status).where(LiveGame.game_date.in_(days))))
         soon = s.scalar(select(Game.tipoff_utc).where(Game.game_date == d, Game.status == "scheduled", Game.tipoff_utc.is_not(None),
                                                       Game.tipoff_utc > now - timedelta(minutes=30)).order_by(Game.tipoff_utc).limit(1))
     if any(x in ("live", "overtime", "end_period") for x in live):

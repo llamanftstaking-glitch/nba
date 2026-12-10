@@ -8,7 +8,7 @@ Status words as defined in CLAUDE.md.
 | Concurrent reservations cannot exceed the cap (24 threads) | TESTED | same |
 | Unknown outcomes counted in full; stale reservations expire; checkpoints fire once | TESTED | same |
 | Tool registry: typed, bounded, no dangerous capability, unknown tool rejected, invalid/extra arguments rejected | TESTED | same |
-| All 39 tools against real stored data (9-game slate, ~5,800 contracts) | VERIFIED locally | run on the development database |
+| All 39 tools against real stored data (9-game slate, ~5,800 contracts) | VERIFIED locally | run on the development database. 39 was the registry on 2026-11-26; it holds 66 on 2026-12-10 (`TOOL-REGISTRY.md`). The 27 added since: NOT VERIFIED here (as of 2026-12-10) |
 | Conversation loop: streaming events, tool execution, history replay, persistence across sessions, source attribution | TESTED (scripted provider) | same |
 | Deep mode uses the Opus allocation; tool rounds bounded; history stays valid | TESTED (scripted provider) | same |
 | No key → no spend; slash commands without a model | TESTED | same |

@@ -522,8 +522,9 @@ def collect_events() -> int:
             if not d.get("material"):
                 continue
             # debounce: one event per player per game date, updated wording is in the detail
-            items.append(("availability_change", f"avail:{d.get('player_id')}:{r.game_date}:{d.get('new_status')}",
-                          f"{d.get('player_name')}: {d.get('previous_status')} -> {d.get('new_status')}", d, "notice", r.game_date))
+            items.append(("availability_change", f"avail:{d.get('player_id')}:{r.game_date}:{d.get('current_status')}",
+                          f"{d.get('player_name')}: {d.get('previous_status') or 'not listed'} -> {d.get('current_status') or 'no longer listed'}",
+                          d, "notice", r.game_date))
         elif r.kind == "invalidated":
             items.append(("research_invalidated", f"inval:{r.ref_type}:{r.ref_id}", f"Research {r.ref_type} {r.ref_id} invalidated: {d.get('reason')}",
                           d, "notice", r.game_date))
@@ -591,7 +592,7 @@ def briefing_facts(kind: str, d: date, now: datetime) -> dict:
             ch = [r.detail for r in s.scalars(select(ResearchEvent).where(ResearchEvent.kind == "availability_change",
                                                                          ResearchEvent.created_at >= since).order_by(ResearchEvent.id.desc()).limit(80))
                   if (r.detail or {}).get("material")]
-            facts["material_availability_changes"] = [f"{c.get('player_name')}: {c.get('previous_status')} -> {c.get('new_status')}" for c in ch][:14]
+            facts["material_availability_changes"] = [f"{c.get('player_name')}: {c.get('previous_status') or 'not listed'} -> {c.get('current_status') or 'no longer listed'}" for c in ch][:14]
         facts["models_in_production"] = sorted(m.family for m in s.scalars(select(ModelVersion).where(ModelVersion.status == "production")))
         facts["models_candidate_only"] = sorted({m.family for m in s.scalars(select(ModelVersion).where(ModelVersion.status == "candidate"))}
                                                 - set(facts["models_in_production"]))

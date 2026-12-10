@@ -210,7 +210,11 @@ function BatchSummary({ d }: { d: OwnerSlipSummary }) {
 export function MySlipsView() {
   const me = useMe();
   const owner = me.data?.user.role === "owner";
-  const list = useQuery({ queryKey: ["owner-slips"], queryFn: api.ownerSlips, retry: false });
+  // 50 at a time, newest first; "Show more" reads the next 50. The count beside the heading is of every logged slip.
+  const [count, setCount] = useState(50);
+  const page = useQuery({ queryKey: ["owner-slips", "page", count], queryFn: () => api.ownerSlipsPage(count), retry: false, placeholderData: (prev) => prev });
+  const list = { ...page, data: page.data?.items ?? [] };
+  const total = page.data?.total ?? 0;
   const sum = useQuery({ queryKey: ["owner-slips-summary", list.dataUpdatedAt], queryFn: api.ownerSlipSummary, retry: false, enabled: list.isSuccess });
   const forbidden = list.error instanceof ApiError && list.error.status === 403;
   return (
@@ -233,7 +237,9 @@ export function MySlipsView() {
               <h2 id="os-list-title" className="h-sub">
                 Logged slips
               </h2>
-              <span className="num text-sm text-muted">{list.data.length}</span>
+              <span className="num text-sm text-muted" data-testid="os-count">
+                {total > list.data.length ? `${list.data.length} of ${total}` : total}
+              </span>
             </div>
             {list.data.length === 0 ? (
               <EmptyState title="No slip logged yet.">Build a slip, then use “Log this slip” under the process check.</EmptyState>
@@ -243,6 +249,13 @@ export function MySlipsView() {
                   <SlipRow key={s.id} s={s} owner={owner} />
                 ))}
               </ul>
+            )}
+            {total > list.data.length && (
+              <div className="mt-3">
+                <Button variant="outline" onClick={() => setCount((n) => n + 50)} disabled={page.isFetching} data-testid="os-more">
+                  {page.isFetching ? "Loading…" : `Show 50 more (${total - list.data.length} not shown)`}
+                </Button>
+              </div>
             )}
           </section>
         </>

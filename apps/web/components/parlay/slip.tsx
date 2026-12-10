@@ -230,13 +230,16 @@ export function SlipPanel({ heading = true, beforeJarvis, onOpenMySlips }: { hea
   const refs = slip.legs.map(legRef);
   const tooMany = refs.length > 6;
   const ev = useQuery({ queryKey: ["parlay", "evaluate", refs], queryFn: () => api.parlayEvaluate(refs), enabled: refs.length > 0 && !tooMany, staleTime: 15_000, placeholderData: (prev) => prev });
+  // While a changed slip is being checked, the query still holds the answer for the previous legs (kept so the panel
+  // does not jump). That answer is about a different slip: nothing is saved, estimated or sent to JARVIS from it.
+  const checked = ev.data && !ev.isPlaceholderData ? ev.data : undefined;
   // A paper ticket is made from the selections the API matched, only when every leg matched one.
-  const selIds = ev.data && ev.data.n_legs === refs.length && ev.data.all_resolved ? ev.data.legs.map((l) => l.selection_id).filter((x): x is number => typeof x === "number") : [];
+  const selIds = checked && checked.n_legs === refs.length && checked.all_resolved ? checked.legs.map((l) => l.selection_id).filter((x): x is number => typeof x === "number") : [];
   const ledgerOk = selIds.length === refs.length && refs.length > 0;
   const askJarvis = () => {
     const first = slip.legs[0];
-    const sels = ev.data?.legs.map((l) => l.selection_id).filter((x): x is number => typeof x === "number") ?? [];
-    const lines = slip.legs.map((l, i) => `${i + 1}. ${l.player_name} ${legLabel(l, teamsOf(l.game_label))} (${l.book}; ${l.market_observation_id !== null ? `observation ${l.market_observation_id}` : `selection ${l.selection_id}`}${ev.data?.legs[i]?.selection_id ? `, matched selection ${ev.data.legs[i]?.selection_id}` : ""})`).join("\n");
+    const sels = checked?.legs.map((l) => l.selection_id).filter((x): x is number => typeof x === "number") ?? [];
+    const lines = slip.legs.map((l, i) => `${i + 1}. ${l.player_name} ${legLabel(l, teamsOf(l.game_label))} (${l.book}; ${l.market_observation_id !== null ? `observation ${l.market_observation_id}` : `selection ${l.selection_id}`}${checked?.legs[i]?.selection_id ? `, matched selection ${checked.legs[i]?.selection_id}` : ""})`).join("\n");
     const go = () => jarvis.open({ page: "/parlay-builder", game_id: first?.game_id || undefined, player_id: first?.player_id ?? undefined, selection_id: sels[0] ?? first?.selection_id ?? undefined }, `Explain the research behind this slip and its shared dependencies. Legs:\n${lines}`);
     if (beforeJarvis) beforeJarvis(go);
     else go();
@@ -272,7 +275,7 @@ export function SlipPanel({ heading = true, beforeJarvis, onOpenMySlips }: { hea
             <h3 className="mb-2 text-sm font-bold text-ink">Slip check</h3>
             {tooMany ? (
               <p className="border-l-4 border-warn pl-3 text-sm text-soft">The API checks slips of one to six legs. Remove {refs.length - 6} to check this one.</p>
-            ) : ev.isPending ? (
+            ) : ev.isPending || ev.isPlaceholderData ? (
               <LoadingState label="Checking the slip" />
             ) : ev.isError ? (
               <ErrorState error={ev.error} onRetry={() => void ev.refetch()} title="Could not check the slip" />
@@ -288,7 +291,7 @@ export function SlipPanel({ heading = true, beforeJarvis, onOpenMySlips }: { hea
               <SaveTicketButton body={{ selection_ids: ledgerOk ? selIds : [] }} disabled={!ledgerOk} />
               {!ledgerOk && (
                 <p className="mt-1 text-2xs text-muted" data-testid="slip-ledger-note">
-                  A paper ticket needs every leg to match a model selection of record{ev.data ? `; ${ev.data.legs.filter((l) => !l.resolved).length} of ${ev.data.n_legs} do not` : ""}.
+                  A paper ticket needs every leg to match a model selection of record{checked ? `; ${checked.legs.filter((l) => !l.resolved).length} of ${checked.n_legs} do not` : ""}.
                 </p>
               )}
             </div>

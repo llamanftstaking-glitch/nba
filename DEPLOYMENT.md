@@ -5,8 +5,13 @@ exercised on a local Docker engine (build, migrate, start, health, restart, back
 backup and restore and recovery after a reboot are still NOT VERIFIED.
 
 ## Prerequisites on Server M
-* Docker Engine with the compose plugin; outbound HTTPS to `api.pbpstats.com`, `site.api.espn.com`
-  (and `api.the-odds-api.com` if a key is added).
+* Docker Engine with the compose plugin; outbound HTTPS from the API containers to the provider hosts in the code:
+  `api.pbpstats.com` (results, box scores), `site.web.api.espn.com` (schedule, scores, live feed, fallback injury
+  list; setting `GIZER_ESPN_SITE_BASE_URL`, D-049), `sports.core.api.espn.com` (DraftKings listings),
+  `ak-static.cms.nba.com` (official injury report, D-048), `api.elections.kalshi.com` (Kalshi public market data),
+  `api.the-odds-api.com` (when a key is configured; also the schedule fallback) and the Anthropic API (JARVIS, when
+  `ANTHROPIC_API_KEY` is set). The updater on the host also needs `github.com`, `api.github.com` and, to pull
+  images, `ghcr.io`.
 * The existing reverse proxy (nginx/openresty or Caddy) terminating TLS for `nba.gizergroup.com`.
 * DNS: `nba.gizergroup.com` A → Server M (observed 2026-11-24: 74.208.191.181).
 * A free loopback port (default 3410). Check first: `ss -ltnp | grep 3410`.
@@ -90,7 +95,8 @@ git pull && bash scripts/update.sh           # pulls the images for the checked-
 git pull && docker compose up -d --build     # always builds here; needs no registry access
 ```
 Rollback: `git checkout <previous commit> && bash scripts/update.sh` (or `docker compose up -d --build`). The
-baseline migration has no destructive downgrade; schema rollbacks are restore-from-backup operations.
+baseline migration has no destructive downgrade; schema rollbacks are restore-from-backup operations. Going back
+across a release that added a migration does not start as written: see RUNBOOK.md, "Updates".
 `scripts/deploy.sh` (first deployment) always builds on the machine.
 
 ## Isolation guarantees

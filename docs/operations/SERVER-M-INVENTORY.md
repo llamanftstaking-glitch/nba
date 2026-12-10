@@ -1,7 +1,8 @@
 # Server M inventory
 
-**Status: BLOCKED — not performed.** The build session ran in an isolated cloud container with no SSH key,
-VPN or attached machine for Server M, so nothing on the server was inspected or changed.
+**Status: partly performed (2026-11-24).** What was seen during deployment is in the last section. CPU, RAM, disk
+and GPU were not inspected: NOT VERIFIED (as of 2026-12-10). The first build session ran in an isolated cloud
+container with no access to Server M; the next two sections are from that session and are kept as history.
 
 Observed from outside (2026-11-24):
 * `nba.gizergroup.com` resolves to **74.208.191.181** (earlier in the day it resolved to 66.223.49.89 via the
@@ -17,7 +18,7 @@ ss -ltnp                                     # ports in use (confirm 3410 is fre
 systemctl list-units --type=service --state=running | grep -Ei 'nginx|caddy|openresty|traefik|postgres|redis'
 ls /etc/nginx/sites-enabled /etc/caddy 2>/dev/null
 ```
-Record the results here, then proceed with DEPLOYMENT.md.
+Record the results here. (The application was deployed on 2026-11-24; see below.)
 
 ## Observed during deployment (2026-11-24, via the owner's SSH session)
 * Ubuntu host, Docker with compose plugin; SSH as `root` with key authentication only.

@@ -26,11 +26,18 @@ POLL_NOTE = ("Scores are read from a public feed by our server about every {s} s
 _streams = {"n": 0}
 
 
-def _fresh(lg: LiveGame | None, now) -> dict:
+def _fresh(lg: LiveGame | None, now, g: Game | None = None) -> dict:
+    """Freshness of the stored observation. Stale while in play with no observation inside the limit, and also when
+    the scheduled tip-off has passed and the feed still shows nothing newer than the limit: a feed that stopped
+    before the game began must not read as "not started" all night."""
+    limit = cfg.live_stale_seconds
+    tip = g.tipoff_utc if g is not None and g.status == "scheduled" else None
+    overdue = tip is not None and (now - tip).total_seconds() > limit
     if lg is None:
-        return {"observed_at": None, "provider_updated_at": None, "age_s": None, "stale": False, "feed": "not_started"}
+        return {"observed_at": None, "provider_updated_at": None, "age_s": None, "stale": overdue,
+                "feed": "stale" if overdue else "not_started"}
     age = (now - lg.observed_at).total_seconds()
-    stale = lg.status in L.IN_PLAY and age > cfg.live_stale_seconds
+    stale = age > limit and (lg.status in L.IN_PLAY or (lg.status == "scheduled" and overdue))
     return {"observed_at": lg.observed_at, "provider_updated_at": lg.provider_updated_at, "age_s": round(age),
             "stale": stale, "feed": "stale" if stale else "ok"}
 
@@ -49,7 +56,7 @@ def _game_row(g: Game, lg: LiveGame | None, teams: dict, now, followed: set) -> 
             "clock": lg.clock if lg else None,
             "home": side(g.home_team_id, lg.home_score if lg else (g.home_points if final_from_schedule else None), "home"),
             "away": side(g.away_team_id, lg.away_score if lg else (g.away_points if final_from_schedule else None), "away"),
-            "version": lg.version if lg else 0, "followed": g.id in followed, **_fresh(lg, now)}
+            "version": lg.version if lg else 0, "followed": g.id in followed, **_fresh(lg, now, g)}
 
 
 def _followed(s, owner: str, kind: str) -> set:
@@ -189,7 +196,7 @@ def live_boxscore(game_id: str, sort: str = "minutes", order: Literal["asc", "de
             tot = {k: sum(r[k] or 0 for r in mine) if any(r[k] is not None for r in mine) else None for k in L.STAT_KEYS}
             return {"team_id": tid, "abbr": teams[tid].abbr, "name": teams[tid].name, "players": mine, "totals": tot}
         return {"game_id": g.id, "status": lg.status if lg else "scheduled", "period": lg.period if lg else 0,
-                "home": team(g.home_team_id), "away": team(g.away_team_id), "available": bool(rows), **_fresh(lg, now),
+                "home": team(g.home_team_id), "away": team(g.away_team_id), "available": bool(rows), **_fresh(lg, now, g),
                 "notes": ["Live usage rate is not published by the source and is not estimated.",
                           "On-court status is derived from the starting five and substitution events; when that chain is "
                           "incomplete it is shown as unknown.",
@@ -217,7 +224,7 @@ def live_plays(game_id: str, filter: Literal["all", "scoring", "fouls", "substit
             rows = [r for r in rows if r["sequence"] > after_sequence]
         if order == "desc":
             rows = rows[::-1]
-        return {"game_id": g.id, "total": len(rows), "items": rows[offset:offset + limit], **_fresh(lg, utcnow()),
+        return {"game_id": g.id, "total": len(rows), "items": rows[offset:offset + limit], **_fresh(lg, utcnow(), g),
                 "note": "Event wording is the source's own. No commentary is generated."}
 
 
@@ -242,7 +249,7 @@ def live_rotations(game_id: str):
             players.sort(key=lambda r: -(r["minutes"] or 0))
             return {"team_id": tid, "abbr": teams[tid].abbr, **{k: t[k] for k in ("determinable", "problems", "note")}, "players": players}
         return {"game_id": g.id, "status": lg.status if lg else "scheduled", "period": lg.period if lg else 0, "elapsed_s": elapsed,
-                "home": team(g.home_team_id), "away": team(g.away_team_id), **_fresh(lg, utcnow()),
+                "home": team(g.home_team_id), "away": team(g.away_team_id), **_fresh(lg, utcnow(), g),
                 "notes": ["Projected minutes are the pregame projection, kept as published.",
                           "During a game, minutes below the projection are expected: the comparison is meaningful once it is final."]}
 
@@ -271,7 +278,7 @@ def live_team_stats(game_id: str):
                  for lab, k in rows if k in (ts.get("home") or {}) or k in (ts.get("away") or {})]
         return {"game_id": g.id, "home": {"team_id": g.home_team_id, "abbr": teams[g.home_team_id].abbr},
                 "away": {"team_id": g.away_team_id, "abbr": teams[g.away_team_id].abbr}, "items": items, "available": bool(items),
-                "not_published": ["Bench points"] if items else [], **_fresh(lg, utcnow())}
+                "not_published": ["Bench points"] if items else [], **_fresh(lg, utcnow(), g)}
 
 
 @api.get("/live/games/{game_id}/momentum")
@@ -279,7 +286,7 @@ def live_momentum(game_id: str):
     with session_scope() as s:
         g, lg = _load(s, game_id)
         mo = L.momentum(_plays(s, g.id, g)) if lg else L.momentum([])
-        return {"game_id": g.id, "period": lg.period if lg else 0, **mo, **_fresh(lg, utcnow())}
+        return {"game_id": g.id, "period": lg.period if lg else 0, **mo, **_fresh(lg, utcnow(), g)}
 
 
 @api.get("/live/games/{game_id}/stream")
@@ -326,7 +333,7 @@ def _live_line(s, player_id: int, d: date_cls) -> dict | None:
     teams = {t.id: t.abbr for t in s.scalars(select(Team).where(Team.id.in_([g.home_team_id, g.away_team_id])))}
     return {"game_id": g.id, "label": f"{teams[g.away_team_id]} @ {teams[g.home_team_id]}", "status": lg.status,
             "status_label": L.STATUS_LABEL.get(lg.status), "period": lg.period, "period_label": L.period_label(lg.period, lg.status),
-            "clock": lg.clock, "line": row, **_fresh(lg, utcnow())}
+            "clock": lg.clock, "line": row, **_fresh(lg, utcnow(), g)}
 
 
 def _milestone(m: LiveMilestone, line: dict | None) -> dict:
@@ -543,11 +550,14 @@ def live_top_picks(date: str | None = None):
                        key=lambda x: (x.game_id, x.rank_in_game))
         lgs, boxes = _live_maps(s, d)
         # settlement of each pick's automatic single paper ticket (latest settlement row per ticket is current)
+        # The automatic ticket holds the selection id of the edition in which the pick first qualified; the pick shown
+        # now may come from a later edition. The leg key is the pick's identity across editions, so that is the match.
         singles = {}
-        for t in s.scalars(select(PaperTicket).where(PaperTicket.game_date == d, PaperTicket.kind == "single")):
-            sid = (t.legs or [{}])[0].get("selection_id")
-            if sid is not None:
-                singles[sid] = t.id
+        for t in s.scalars(select(PaperTicket).where(PaperTicket.game_date == d, PaperTicket.kind == "single").order_by(PaperTicket.id)):
+            leg = (t.legs or [{}])[0]
+            for ident in (leg.get("key"), leg.get("selection_id")):
+                if ident is not None:
+                    singles.setdefault(ident, t.id)
         settled = {}
         for st in s.scalars(select(PaperSettlement).where(PaperSettlement.ticket_id.in_(list(singles.values()) or [0]))
                             .order_by(PaperSettlement.id)):
@@ -557,7 +567,7 @@ def live_top_picks(date: str | None = None):
             sel = v.sel(x)
             obs = _observe_leg({"label": sel["market_label"], "market": x.market, "side": x.side, "line": x.line,
                                 "game_id": x.game_id, "game_label": sel["game_label"], "subject_id": x.subject_id}, lgs, boxes, now)
-            st = settled.get(singles.get(x.id))
+            st = settled.get(singles.get(x.key, singles.get(x.id)))
             settlement = None if st is None else {"result": st.result, "settled_at": st.settled_at}
             if settlement is not None:
                 tally["settled"] += 1

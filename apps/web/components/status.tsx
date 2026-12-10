@@ -32,8 +32,8 @@ const LINEUP: Record<LineupStatus, { label: string; tone: Tone }> = {
 export function LineupStatusLabel({ status, short = false, className }: { status: LineupStatus | null | undefined; short?: boolean; className?: string }) {
   const m = LINEUP[status ?? "unknown"] ?? LINEUP.unknown;
   return (
-    <StatusDot tone={m.tone} className={className} data-lineup-status={status ?? "unknown"}>
-      {short ? (status === "projected" ? "Projected" : status === "confirmed" ? "Confirmed" : "Awaiting") : m.label}
+    <StatusDot tone={m.tone} className={cn(short && "min-w-0 !whitespace-normal text-left leading-tight", className)} data-lineup-status={status ?? "unknown"}>
+      {short ? (status === "projected" ? "Projected (not official)" : status === "confirmed" ? "Confirmed" : "Awaiting") : m.label}
     </StatusDot>
   );
 }

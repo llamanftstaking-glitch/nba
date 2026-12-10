@@ -381,16 +381,36 @@ export function PropDrawer({ p, onClose, onAddManual }: { p: Prop | null; onClos
 
           <Block title="Research selection">
             {p.selection ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-line py-1 pl-3">
-                <div>
-                  <div className="text-sm font-medium capitalize text-ink">{p.selection.side}</div>
-                  <ClassificationBadge value={p.selection.classification} />
-                </div>
-                <div className="text-right">
-                  <div className="text-2xs font-medium text-muted">Model probability [interval]</div>
-                  <ProbabilityDisplay prob={p.selection.prob} low={p.selection.prob_low} high={p.selection.prob_high} />
-                </div>
-              </div>
+              (() => {
+                const sel = p.selection;
+                // A probability is an estimate of one side at one line. It is shown only with that line beside it, and
+                // never beside a different line quoted on this row.
+                const otherLine = p.line != null && sel.line != null && Math.abs(sel.line - p.line) > 1e-9;
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-line py-1 pl-3" data-testid="drawer-selection">
+                    <div>
+                      <div className="text-sm font-medium text-ink" data-testid="drawer-selection-line">
+                        <span className="capitalize">{sel.side}</span>
+                        {sel.line != null && <span className="num"> {fmtNum(sel.line, 1)}</span>}
+                        {sel.book && <span className="font-normal text-muted"> · {sel.book}</span>}
+                      </div>
+                      <ClassificationBadge value={sel.classification} />
+                    </div>
+                    {otherLine || sel.line == null ? (
+                      <p className="max-w-[16rem] text-right text-xs text-muted" data-testid="drawer-selection-mismatch">
+                        {sel.line == null
+                          ? "The evaluated record carries no line, so no model probability is shown."
+                          : `Evaluated at ${fmtNum(sel.line, 1)}, not at this row's ${fmtNum(p.line, 1)}: no model probability is shown for this line.`}
+                      </p>
+                    ) : (
+                      <div className="text-right">
+                        <div className="text-2xs font-medium text-muted">Model probability [interval]</div>
+                        <ProbabilityDisplay prob={sel.prob} low={sel.prob_low} high={sel.prob_high} />
+                      </div>
+                    )}
+                  </div>
+                );
+              })()
             ) : (
               <p className="border-l-2 border-line py-1 pl-3 text-sm text-muted">No research selection was evaluated for this market.</p>
             )}

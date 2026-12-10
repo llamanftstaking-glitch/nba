@@ -247,7 +247,9 @@ export function useTeamLogos(): Record<string, string | null> {
   return useMemo(() => Object.fromEntries((teams.data?.items ?? []).map((t) => [t.abbr, t.logo_url])), [teams.data]);
 }
 
-export type StreamState = "connecting" | "open" | "reconnecting" | "polling";
+export type StreamState = "connecting" | "open" | "reconnecting" | "polling" | "delayed";
+/** A game in progress with no answer from our server for this long is shown as delayed, whatever the last row said. */
+const SILENT_MS = 90_000;
 const BACKOFF = [1000, 2000, 5000, 10000];
 
 /**
@@ -270,7 +272,11 @@ export function useGameStream(id: string, enabled: boolean) {
     let attempt = 0;
     let everOpened = false;
     let closed = false;
+    let lastOk = Date.now();
     const apply = (r: GameRow) => {
+      lastOk = Date.now();
+      // an answer arrived: leave "delayed" for whichever transport is in use
+      setState((s) => (s === "delayed" ? (poll ? "polling" : "open") : s));
       setRow(r);
       inProgress.current = isInProgress(r.status);
       if (r.version > version.current) {
@@ -330,9 +336,16 @@ export function useGameStream(id: string, enabled: boolean) {
       if (document.hidden || poll || !inProgress.current) return;
       live.game(id).then(apply).catch(() => {});
     }, 30_000);
+    // The row on screen carries the age the server gave it; when requests fail quietly that age never grows. The
+    // browser keeps its own clock of the last answer and says so when it has been too long.
+    const watchdog = setInterval(() => {
+      if (document.hidden || !inProgress.current) return;
+      if (Date.now() - lastOk > SILENT_MS) setState((s) => (s === "reconnecting" ? s : "delayed"));
+    }, 15_000);
     return () => {
       closed = true;
       clearInterval(safety);
+      clearInterval(watchdog);
       es?.close();
       if (timer) clearTimeout(timer);
       if (poll) clearInterval(poll);

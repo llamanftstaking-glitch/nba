@@ -443,10 +443,10 @@ def test_events_are_deduplicated_and_memory_is_sourced_inspectable_and_deletable
         gdb.set_setting(s, "jarvis_event_watermark", {"research_event": 0, "job": 0, "lineup": 0})
         s.add(gdb.ResearchEvent(kind="availability_change", ref_type="player", ref_id="1", game_date=SLATE, actor="test",
                                 detail={"player_id": 1, "player_name": "Synthetic Guard", "previous_status": "Questionable",
-                                        "new_status": "Out", "material": True}))
+                                        "current_status": "Out", "material": True}))
         s.add(gdb.ResearchEvent(kind="availability_change", ref_type="player", ref_id="1", game_date=SLATE, actor="test",
                                 detail={"player_id": 1, "player_name": "Synthetic Guard", "previous_status": "Questionable",
-                                        "new_status": "Out", "material": True}))
+                                        "current_status": "Out", "material": True}))
     assert jarvis.collect_events() >= 1
     assert jarvis.collect_events() == 0
     with gdb.session_scope() as s:

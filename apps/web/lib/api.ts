@@ -197,7 +197,7 @@ export type TicketFilters = {
 
 export type GameLogFilters = { season?: string; venue?: string; role?: string; opponent?: string; limit?: number; offset?: number };
 export type ThresholdParams = { stat: string; line: number; window: string; venue?: string; role?: string };
-export type PropFilters = { date?: string; game_id?: string; team?: string; market?: string; q?: string; quoted?: boolean; limit?: number; offset?: number };
+export type PropFilters = { date?: string; game_id?: string; team?: string; market?: string; q?: string; quoted?: boolean; lineup_status?: string; model_ready?: boolean; limit?: number; offset?: number };
 
 export type KalshiFilters = { date?: string; game_id?: string; kind?: string; market?: string; interpretation?: string; q?: string; player_id?: number | string; sort?: string; limit?: number; offset?: number };
 export type MinutesFilters = { date?: string; team?: string; q?: string; classification?: string; sort?: string; order?: "asc" | "desc"; limit?: number; offset?: number };
@@ -291,7 +291,8 @@ export const api = {
   parlayCompare: (p: { game_id: string; stat: string; player_id?: number | null }) => get<ParlayCompare>("/parlay/compare", p),
   parlayEvaluate: (legs: SlipLegRef[]) => post<SlipEvaluation>("/parlay/slip/evaluate", { legs }),
   parlaySlips: async (): Promise<SavedSlip[]> => {
-    const r = await get<SavedSlip[] | { items: SavedSlip[] }>("/parlay/slips");
+    // 200 is both the most the API returns and the most that can be saved, so this is the whole list.
+    const r = await get<SavedSlip[] | { items: SavedSlip[] }>("/parlay/slips", { limit: 200 });
     return Array.isArray(r) ? r : (r.items ?? []);
   },
   parlaySaveSlip: (body: { name: string; legs: SlipLegRef[] }) => post<SavedSlip>("/parlay/slips", body),
@@ -307,8 +308,21 @@ export const api = {
   // Owner process check (read-only on the server; POST only because it takes a body) and the owner's own slip record
   processCheck: (body: ProcessCheckBody) => post<ProcessCheckResponse>("/process/check", body),
   ownerSlips: async (): Promise<OwnerSlip[]> => {
-    const r = await get<OwnerSlip[] | { items: OwnerSlip[] }>("/owner-slips");
+    const r = await get<OwnerSlip[] | { items: OwnerSlip[] }>("/owner-slips", { limit: 200 });
     return Array.isArray(r) ? r : (r.items ?? []);
+  },
+  /** The newest `count` logged slips and how many exist in all (read in pages of at most 200). */
+  ownerSlipsPage: async (count: number): Promise<{ items: OwnerSlip[]; total: number }> => {
+    const items: OwnerSlip[] = [];
+    let total = 0;
+    while (items.length < count) {
+      const r = await get<{ items: OwnerSlip[]; total?: number }>("/owner-slips", { limit: Math.min(200, count - items.length), offset: items.length });
+      const page = r.items ?? [];
+      total = r.total ?? items.length + page.length;
+      items.push(...page);
+      if (page.length === 0 || items.length >= total) break;
+    }
+    return { items, total };
   },
   ownerSlipLog: (body: OwnerSlipBody) => post<OwnerSlip>("/owner-slips", body),
   ownerSlipTakeaway: (id: number, takeaway: string) => post<{ slip_id: number; takeaway: string; takeaway_at: string }>(`/owner-slips/${id}/takeaway`, { text: takeaway }),

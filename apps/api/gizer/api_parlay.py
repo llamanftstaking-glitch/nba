@@ -594,12 +594,12 @@ def parlay_slip_delete(slip_id: int, request: Request, p: Principal = Depends(re
 
 # ---------------------------------------------------------------- The Odds API: on demand only
 def _queue_update_edition(d: date_cls) -> bool:
-    """New quotes become model-evaluated selections only through an edition (the forecast of record). One `update`
-    edition per 10 minutes at most (same dedupe key as the availability watch)."""
+    """New quotes become model-evaluated selections only through an edition (the forecast of record). A fetch gets
+    its own `update` edition, keyed by slate date and minute: it used to share the availability watch's ten-minute
+    key, so a fetch (which costs credits) made after that bucket's edition had already run was never evaluated."""
     from .jobs import enqueue
     now = utcnow()
-    bucket = now.replace(minute=now.minute - now.minute % 10, second=0, microsecond=0)
-    return enqueue("edition", {"kind": "update", "date": d.isoformat()}, f"edition:update:{bucket:%Y%m%dT%H%M}")
+    return enqueue("edition", {"kind": "update", "date": d.isoformat()}, f"edition:update:fetch:{d.isoformat()}:{now:%Y%m%dT%H%M}")
 
 
 @api.post("/parlay/games/{game_id}/odds-api/refresh")
@@ -655,7 +655,9 @@ def parlay_odds_api_refresh_all(body: RefreshAllBody, request: Request, p: Princ
             "games_fetched": ok, "odds_rows_appended": rows, "credits_estimated": per * ok,
             "credits_remaining": max(0, remaining - per * ok), "edition_queued": queued,
             "note": ("New lines get a model estimate when the queued update edition is published (usually a few "
-                     "minutes). Fetched on demand; not real-time." if rows else
+                     "minutes). Fetched on demand; not real-time." if rows and queued else
+                     "New lines were stored; an update edition for this minute was already queued and will evaluate "
+                     "them. Fetched on demand; not real-time." if rows else
                      "No new or changed quotes were stored.")}
 
 

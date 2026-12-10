@@ -176,3 +176,19 @@ page stays open. Not counted as a failure; to be confirmed on a physical iPhone.
 The screens of the visual acceptance gate at 390x844 are in `screenshots/before/` and `screenshots/final/`: Home,
 Games, game details, player, Top Picks, Market Watch (Kalshi), Research Builder, Parlay Builder, the slip (in place
 and full review), JARVIS, More, plus the Player Props filter sheet, the offline page and the install guide.
+
+## 2026-12-10: after the audit fixes (frontend items F1 to F13, page security headers)
+
+Checked in emulation, FIXTURE data. Not a physical phone.
+
+| Check | Result |
+|---|---|
+| Browser smoke suite, fresh fixture API (Chromium) | 3942 passed, 0 failed. The focus check the cloud session saw fail on 12-09 (audit F0) passed here |
+| 46 routes x 6 widths (320 to 768), Chromium | 276 page loads, 0 with horizontal overflow, 0 console errors (Content-Security-Policy on) |
+| 46 routes x 6 widths, WebKit | 276 page loads, 0 with horizontal overflow; 8 "Fetch API cannot load" messages on Home, the same cancelled-request messages described under "WebKit console" above |
+| Sign-in redirect, Chromium and WebKit | backslash, double-slash and tab forms land on Home; a normal path is kept |
+
+Found and fixed during this run: the longer label "Projected (not official)" widened two phone pages (a game page
+and the Research Builder drawer); the label now wraps. Not exercised by any test: the live "Delayed" state after 90
+seconds of silence, the refresh on reopening an installed app, pinch-zoom with the tab bar, "Show 50 more" on My slips
+beyond the fixture's few slips.

@@ -699,8 +699,14 @@ def _slip_players_and_games(cx: Ctx, ids: list[int]) -> tuple[dict, dict]:
     return players, games
 
 
-def _owner_slip_overlap(cx: Ctx, owner_ids: list[int], game_ids: set, owner: str | None) -> tuple[dict, dict]:
-    """Logged owner slips: the ids given, plus any logged slip by this owner on the same games that is not settled."""
+def _leg_signature(legs: list[dict]) -> frozenset:
+    return frozenset((x.get("game_id"), x.get("player_id"), x.get("market"), x.get("side"),
+                      None if x.get("line") is None else round(float(x["line"]), 2)) for x in legs)
+
+
+def _owner_slip_overlap(cx: Ctx, owner_ids: list[int], game_ids: set, owner: str | None, current: frozenset | None = None) -> tuple[dict, dict]:
+    """Logged owner slips: the ids given, plus any logged slip by this owner on the same games that is not settled.
+    A logged slip with exactly the legs being checked is this slip, already logged: it is not "another slip"."""
     q = select(OwnerSlip).where(OwnerSlip.id.in_(owner_ids or [-1]))
     rows = list(cx.s.scalars(q))
     if owner:
@@ -711,6 +717,8 @@ def _owner_slip_overlap(cx: Ctx, owner_ids: list[int], game_ids: set, owner: str
                 rows.append(sl)
     players, games = {}, {}
     for sl in rows:
+        if current and sl.id not in owner_ids and _leg_signature(sl.legs or []) == current:
+            continue
         for leg in sl.legs or []:
             if leg.get("player_id"):
                 players.setdefault(leg["player_id"], set()).add(f"logged slip #{sl.id}")
@@ -724,7 +732,7 @@ def slip_checks(cx: Ctx, kind: str, legs: list[dict], body, owner: str | None) -
     n = len(legs)
     gids = {x["game_id"] for x in legs}
     sp, sg = _slip_players_and_games(cx, list(getattr(body, "other_slip_ids", None) or []))
-    op, og = _owner_slip_overlap(cx, list(getattr(body, "other_owner_slip_ids", None) or []), gids, owner)
+    op, og = _owner_slip_overlap(cx, list(getattr(body, "other_owner_slip_ids", None) or []), gids, owner, _leg_signature(legs))
     other_p = {k: sp.get(k, set()) | op.get(k, set()) for k in set(sp) | set(op)}
     other_g = {k: sg.get(k, set()) | og.get(k, set()) for k in set(sg) | set(og)}
     compared = bool(getattr(body, "other_slip_ids", None) or getattr(body, "other_owner_slip_ids", None) or owner)

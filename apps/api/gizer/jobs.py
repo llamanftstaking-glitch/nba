@@ -602,7 +602,15 @@ def job_jarvis_briefing(args: dict, job_id=None) -> dict:
     return jarvis.run_briefing(args.get("kind", "morning"), d)
 
 
-HANDLERS = {"scanners": job_scanners, "jarvis_briefing": job_jarvis_briefing, "market_watch": job_market_watch, "availability_watch": job_availability_watch, "edition": job_edition, "settlement": job_settlement, "historical_research": job_historical,
+def job_fanduel_daily(args: dict, job_id=None) -> dict:
+    """D-051: once a day, shortly before the afternoon edition, read the configured Odds API markets for every game
+    not yet started. Scheduled, never called real-time; all or nothing against the monthly credit cap. The afternoon
+    edition that follows gives the new lines their model estimates, so no edition is queued here."""
+    d = date.fromisoformat(args["date"]) if args.get("date") else None
+    return ingestion.fetch_oddsapi_daily(d)
+
+
+HANDLERS = {"fanduel_daily": job_fanduel_daily, "scanners": job_scanners, "jarvis_briefing": job_jarvis_briefing, "market_watch": job_market_watch, "availability_watch": job_availability_watch, "edition": job_edition, "settlement": job_settlement, "historical_research": job_historical,
             "morning_intel": job_morning, "live_status": job_live_status, "weekly_evaluation": job_weekly,
             "monthly_review": job_monthly}
 
@@ -613,6 +621,7 @@ SCHEDULE = [
     ("morning_intel", 8, 0, None, None, {}, "Morning intelligence: slate, availability, context reviews"),
     ("edition", 10, 0, None, None, {"kind": "morning"}, "Initial research edition"),
     ("edition", 12, 0, None, None, {"kind": "midday"}, "Midday research refresh"),
+    ("fanduel_daily", 14, 40, None, None, {}, "Daily book lines from The Odds API (two markets, within the free credits)"),
     ("edition", 15, 0, None, None, {"kind": "afternoon"}, "Afternoon research review"),
     ("jarvis_briefing", 6, 0, None, None, {"kind": "overnight"}, "JARVIS overnight research report"),
     ("jarvis_briefing", 9, 0, None, None, {"kind": "morning"}, "JARVIS morning intelligence briefing"),

@@ -230,11 +230,11 @@ export function ComboCard({ combo, defaultOpen = false }: { combo: Combo; defaul
         </ul>
         <div className="mt-2 flex flex-wrap items-end justify-between gap-x-6 gap-y-1 border-t border-line pt-2">
           <div>
-            <div className="text-xs text-muted">Model hit chance [interval]</div>
+            <div className="text-xs text-muted">Model estimate [interval]</div>
             <ProbInterval prob={combo.joint_prob} low={combo.joint_low} high={combo.joint_high} size="lg" />
           </div>
           <div title={REFERENCE_PRICE_LABEL}>
-            <div className="text-xs text-muted">Combined leg odds</div>
+            <div className="text-xs text-muted">Leg-price product (not a quote)</div>
             <div className="num text-xl font-bold text-ink">{fmtAmerican(combo.reference_price?.american) ?? "—"}</div>
           </div>
           <div className="text-xs">

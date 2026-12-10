@@ -1,7 +1,7 @@
 "use client";
 
 import { Clamp } from "@/components/ui/clamp";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ProbScaleKey } from "@/components/prob";
 import { SelectionHead, SelectionRow, SelectionsByGame } from "@/components/selection-row";
 import { Input, Select } from "@/components/ui/field";
@@ -35,6 +35,11 @@ export default function PicksPage() {
   const [offset, setOffset] = useState(0);
   const [slipReady, setSlipReady] = useState<SlipReady>("");
   const search = useDebounced(text.trim(), 300);
+  // Another date is another slate: the page position and the chosen game belong to the old one.
+  useEffect(() => {
+    setOffset(0);
+    setGame("");
+  }, [date]);
   const games = useGames(date);
   const ranked = tab === "ranked";
   const byStat = tab === "by_stat";

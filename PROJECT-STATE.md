@@ -1,6 +1,6 @@
 # Project state
 
-_Last updated: 2026-12-08. Production = `a89580c`: 0.10.2 + the 0.11.0 backend (no screens yet) + Project Pocket (phone experience). Handoff: `docs/operations/HANDOFF.md`._
+_Last updated: 2026-12-10. Production = `aff264e` (0.10.2, the 0.11.0 backend without screens, Project Pocket, D-048, D-049). `main` is ahead with the 2026-12-09 audit fixes, NOT released: see the sections dated 2026-12-10 at the end. Handoff: `docs/operations/HANDOFF.md`._
 
 ## Status
 | Area | Status |
@@ -8,11 +8,11 @@ _Last updated: 2026-12-08. Production = `a89580c`: 0.10.2 + the 0.11.0 backend (
 | Research engine (ingestion, models, risk officer, combinations, editions, ledger, agents, scheduler, API) | IMPLEMENTED, TESTED (94 backend tests) |
 | V3 player intelligence (history windows, distributions, thresholds, splits, game logs, missed games) | IMPLEMENTED, TESTED, VERIFIED on live data |
 | V3 lineups (confirmed from box scores, labelled projections, snapshots, change detection) | IMPLEMENTED, TESTED, VERIFIED on live data (projected); confirmed-at-tipoff path NOT VERIFIED live |
-| V3 player props (11 market types, origin, manual entry, props table) | IMPLEMENTED, TESTED. Provider quotes BLOCKED (no key) |
+| V3 player props (11 market types, origin, manual entry, props table) | IMPLEMENTED, TESTED. Provider quotes: key entered by the owner in Settings on 2026-12-07 (D-045); a fetch on production is NOT VERIFIED |
 | V3 premium frontend (design system, 4-group navigation, 27 routes, mobile) | IMPLEMENTED, TESTED against mock and real API |
 | Core Intelligence V1.0: Kalshi market intelligence (read-only), minutes and rotation intelligence, availability change events, watch jobs, update editions | IMPLEMENTED, TESTED (128 backend tests, 1,781 frontend smoke checks), VERIFIED against live Kalshi data locally. CI green on `89c7d3b`. **DEPLOYED to Server M on 2026-11-25** via `scripts/update.sh` (owner-run; owner reported success). Verified from outside: readiness (database, worker, scheduler), login page, and that the new Kalshi API route exists and requires sign-in. Authenticated pages on the server were not inspected by the build session |
 | Page audit 2026-11-25 (bounded lists, pagination, collapsed diagnostics, non-blank defaults) | IMPLEMENTED, TESTED (128 backend tests, 2,103 frontend smoke checks), VERIFIED locally against a live-data slate; mobile screenshots at real volume not reviewed |
-| JARVIS backend (budget controller, 39 tools, conversation loop, memory, events, briefings, admin API) | IMPLEMENTED, TESTED with a scripted provider (143 backend tests). Real Claude API NOT VERIFIED: needs `ANTHROPIC_API_KEY` on Server M, then `gizer jarvis-verify --ping` |
+| JARVIS backend (budget controller, 39 tools at the time; 66 on 2026-12-10, conversation loop, memory, events, briefings, admin API) | IMPLEMENTED, TESTED with a scripted provider (143 backend tests). Real Claude API NOT VERIFIED: needs `ANTHROPIC_API_KEY` on Server M, then `gizer jarvis-verify --ping` |
 | JARVIS interface (`/jarvis`, side panel with page context, `/admin/ai-budget`) | IMPLEMENTED, TESTED (2,315 frontend smoke checks against the mock); streaming through the web proxy VERIFIED locally against the real backend with a scripted provider. Mid-stream disconnect and very long conversations NOT VERIFIED |
 | JARVIS image attachments and `evaluate_combination` (0.5.1) | IMPLEMENTED, TESTED, DEPLOYED. Real Claude API VERIFIED on Server M 2026-11-26 (key accepted, three model ids present, owner received answers). Cost accounting versus the Anthropic Console not yet compared |
 | GIZER LIVE backend (ingestion, API, JARVIS live tools) | IMPLEMENTED, TESTED on real captured payloads (154 backend tests), VERIFIED against real games in progress on the development machine. NOT VERIFIED on Server M |
@@ -24,12 +24,12 @@ _Last updated: 2026-12-08. Production = `a89580c`: 0.10.2 + the 0.11.0 backend (
 | Risk policy `gizer-risk-1.2` (top picks need model probability ≥ 65%, most likely first; D-037) | IMPLEMENTED, TESTED (161 backend tests). Effect checked on the 2026-11-25 edition in the development database. Forward hit rate of 65%+ picks NOT VERIFIED: no settled record under 1.2 yet |
 | Lineup projection without loaded history (last ESPN box score) and `gizer quickstart` | IMPLEMENTED, TESTED, rehearsed on an empty database; not yet run on Server M |
 | Minutes model `minutes_blend 1.0.0` | Candidate — failed its gate (5.40 vs 5.34 minutes MAE for the best baseline) |
-| Models | team_game, player_reb, player_ast, player_fg3m, player_stl, player_tov in production; player_pts, player_blk, player_pra, player_pr, player_pa, player_ra are candidates (failed the gate) |
+| Models | team_game, player_reb, player_ast, player_fg3m, player_stl, player_tov in production; per `MODEL-CARDS.md` the 1.1.0 versions of player_pts, player_pra, player_pr, player_pa and player_ra are in production too; player_blk and player_minutes are candidates |
 | Docker Compose stack | TESTED on a local Docker engine (build, migrate 0001→0002 on existing data, smoke, restart recovery, backup + restore) |
 | Deployment to Server M | **DEPLOYED 2026-11-24** at https://nba.gizergroup.com (owner ran `scripts/deploy.sh` and `scripts/connect-caddy.sh`). VERIFIED from outside: HTTPS, health/readiness (database, worker, scheduler), unauthenticated API rejected, owner sign-in. NOT VERIFIED yet: full smoke script, backup + restore on the server, reboot recovery, history load completion |
 | Releases from registry images (0.6.1, D-032): CI publishes images to GHCR, updater pulls them with fallback to a local build, cleanup, `status` | IMPLEMENTED, TESTED with stubs (`scripts/test-auto-update.sh`, 80 checks; pretend docker, real git). VERIFIED 2026-11-26: the workflow ran on GitHub and pushed both images; their manifests are readable anonymously (the repository and its packages are **public**). VERIFIED on Server M 2026-11-26: release 3218164 was deployed from pulled images (`auto-update.sh status`: "last deploy used: pulled", registry pulls working, api container built by GitHub Actions from that commit); install took about two minutes. History load on Server M finished 2026-11-25T04:30Z per the updater log |
 | Parlay Pro backend (0.9.0, D-042): `market_observations` (Kalshi mirror, DraftKings via ESPN public data, Odds API on demand), parlay slate/board/research/compare/slip routes, saved slips, six scanners, tracking categories with effective n, five JARVIS read-only tools | IN PROGRESS on `feature/parlay-pro-api`: IMPLEMENTED, TESTED (backend 205). VERIFIED live on the development database: 10 games, 11,326 DraftKings listings, 6,371 milestone quotes, 905 unlabelled pairs never quoted, 131/131 athletes matched. NOT VERIFIED: Server M, frontend, forward results |
-| The Odds API adapter | NOT VERIFIED against the live service; since 0.9.0 fetched on demand per game only |
+| The Odds API adapter | NOT VERIFIED against the live service; fetched on demand (one game or all games, D-046) and, on `main`, once a day for two markets (D-051, not released) |
 | Parlay Builder frontend `/parlay-builder` (Parlay Pro, branch `feature/parlay-pro-web`) | IMPLEMENTED, TESTED against the e2e mock (FIXTURE data), whose shapes follow `feature/parlay-pro-api` (read from source). NOT VERIFIED against a running real backend. Notes on the real API in `docs/design/parlay-builder/README.md` |
 | Owner process checks + risk policy `gizer-risk-1.5` (0.10.0, D-044): `POST /process/check` (read-only), owner real-slip log (migration 0010, settlement, batches of 20), thin legs out of top picks, `slip_tiers` and `slip_ready`, two JARVIS tools | IN PROGRESS on `feature/process-check-api`: IMPLEMENTED, TESTED (full backend suite). Checked on a copy of the development database with the 2026-12-05 slate (2 games): process check on a 4-leg props slip and a 2-leg moneyline slip, eligible top-pick lines 34 → 29. NOT VERIFIED: frontend, Server M, forward results |
 | High-confidence tier | Empty by design until ≥200 settled forward paper records exist |
@@ -76,7 +76,7 @@ Parlay Builder `/parlay-builder`, market observations (Kalshi mirror, DraftKings
 Process check in the Parlay Builder slip (props and moneyline steps, slip rules), owner real-slip log and My slips, risk policy 1.5 (thin legs out of top picks, slip-ready tiers). TESTED: backend 232 passed; browser smoke 3932 passed, 0 failed; checked on the real 2026-12-05 slate in a development copy. NOT VERIFIED on Server M.
 
 ## 2026-12-07: 0.10.1 Odds API key in Settings
-Owner-only Settings box to enter The Odds API key from the phone (encrypted, never shown). TESTED locally; FanDuel fetch NOT VERIFIED until the owner saves the key on production.
+Owner-only Settings box to enter The Odds API key from the phone (encrypted, never shown). TESTED locally; The owner saved the key on 2026-12-07; a FanDuel fetch on production is still NOT VERIFIED.
 
 ## 2026-12-07: 0.10.2 injury report and Player Props fix
 Production injury report stale since 2026-12-02 17:40 ET (found by JARVIS): every 2026-12-07 record `stale`, none
@@ -89,7 +89,7 @@ Next: read the agent-04 error on production (Agents page or JARVIS data health) 
 Backend IMPLEMENTED and TESTED (252 passed): `POST /parlay/ticket/build` (read-only, owner's rules, abstains on a stale
 injury report), `POST /parlay/odds-api/refresh-all` (owner, credit pre-check, queues an update edition), JARVIS
 `build_research_ticket`. Frontend NOT built; NOT VERIFIED on live FanDuel data; NOT released. BLOCKED for real use by the
-stale injury report on production (cause NOT VERIFIED). Open owner decision: automatic FanDuel fetching within the
+stale injury report on production (cause found on 2026-12-08: see the D-048 section below). Open owner decision: automatic FanDuel fetching within the
 500-credit free tier. Work continues on the owner's Mac: `docs/operations/HANDOFF.md`.
 
 ## 2026-12-08: Project Pocket (phone experience), D-047: DEPLOYED
@@ -97,7 +97,7 @@ IMPLEMENTED and TESTED against the e2e mock in Chromium and WebKit emulation (sm
 overflow from 320 to 768px; lab LCP and CLS inside target on the six pages measured). What changed, the numbers and
 the list of what is not built yet: `docs/mobile/TEST-REPORT.md`; the audit that motivated it:
 `docs/mobile/MOBILE-UX-AUDIT.md`. NOT VERIFIED on a physical phone, against the real backend, or on Server M.
-DEPLOYED 2026-12-08 on the owner's instruction ("ship it"): `production` = `a89580c`, all four GitHub checks green.
+DEPLOYED 2026-12-08 on the owner's instruction ("ship it"): `production` = `a89580c` at the time (now `aff264e`), all four GitHub checks green.
 Verified from outside about six minutes after the push: a new build id, `/api/v1/health/ready` ready (database,
 worker, scheduler, live), `/sw.js` and `/offline.html` served, manifest `start_url` `/`. Signed-in screens on the
 server were NOT inspected by the build session. The same release carries the 0.11.0 ticket-builder backend (no

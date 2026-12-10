@@ -13,6 +13,18 @@ What it does, every day, without anyone logged in:
 5. Publishes immutable, versioned research editions; records what changed and what was invalidated.
 6. Records fixed-unit paper tickets, settles them, writes forensic reports and tracks calibration honestly.
 
+Added since the first release (each is described in its own documents):
+
+* **Kalshi market reference** (`gizer/kalshi.py`): public market data, read-only. It decides which contracts exist;
+  the models decide the forecast. No trading code. See `docs/data/KALSHI.md`.
+* **JARVIS** (`gizer/jarvis.py`): an assistant that retrieves and explains stored records through a fixed registry of
+  66 tools. It produces no probability, and every paid request goes through a spending control first. See
+  `docs/jarvis/`.
+* **GIZER LIVE** (`gizer/live.py`): observed scores, box scores and play-by-play, polled by the server and shown with
+  their timestamps. Polled, not real-time; no in-game probabilities. See `docs/operations/LIVE-VALIDATION.md`.
+* **GIZER CORTEX** (`gizer/cortex.py`): a basketball knowledge library and player and team profiles computed from
+  stored records, with local keyword search. See `docs/cortex/`.
+
 Start with `PROJECT-STATE.md` (what is true today) and `CLAUDE.md` (rules for working here).
 
 | Topic | Document |
@@ -23,6 +35,10 @@ Start with `PROJECT-STATE.md` (what is true today) and `CLAUDE.md` (rules for wo
 | Models, validation results, limitations | `MODEL-CARDS.md` |
 | Data providers, rights, costs | `DATA-SOURCES.md` |
 | Agents | `AGENTS.md` |
+| Kalshi, market observations, player props, lineups | `docs/data/` |
+| JARVIS (assistant) | `docs/jarvis/` |
+| GIZER LIVE | `docs/operations/LIVE-VALIDATION.md` |
+| GIZER CORTEX (knowledge library, profiles) | `docs/cortex/` |
 | Deploy / operate | `DEPLOYMENT.md`, `RUNBOOK.md`, `SECURITY.md` |
 | Plan and history | `ROADMAP.md`, `CHANGELOG.md`, `docs/DECISIONS.md` |
 | Third-party repository audit | `docs/research/REPOSITORY-AUDIT.md` |

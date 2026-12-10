@@ -3,7 +3,7 @@
 import { FilterSheet, type ActiveFilter } from "@/components/ui/filter-sheet";
 import { useQuery } from "@tanstack/react-query";
 import { PenLine, Target } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { ManualEntries, ManualEntryForm, MarketTable, PropDrawer, propKey, type ManualPrefill } from "@/components/props";
 import { Field, Input, Select } from "@/components/ui/field";
 import { Pagination } from "@/components/ui/pagination";
@@ -32,19 +32,21 @@ export default function PlayerPropsPage() {
   const [formKey, setFormKey] = useState(0);
 
   const search = useDebounced(text.trim(), 300);
-  const q = usePlayerProps({ date, game_id: game || undefined, team: team || undefined, market: market || undefined, q: search || undefined, quoted: quoted ? true : undefined, limit: LIMIT, offset });
+  const q = usePlayerProps({ date, game_id: game || undefined, team: team || undefined, market: market || undefined, q: search || undefined, quoted: quoted ? true : undefined, lineup_status: lineup || undefined, model_ready: ready ? ready === "ready" : undefined, limit: LIMIT, offset });
   const games = useGames(date);
   const teams = useTeams();
   const me = useMe();
   const manual = useQuery({ queryKey: ["manual-entries", date ?? "today"], queryFn: () => api.manualEntries(date) });
   const isOwner = me.data?.user.role === "owner";
 
-  // Lineup status and model readiness have no server-side filter in the contract; they narrow the loaded page.
-  const rows = useMemo(
-    () => (q.data?.items ?? []).filter((p) => (!lineup || p.lineup_status === lineup) && (!ready || (ready === "ready") === p.model_ready)),
-    [q.data, lineup, ready],
-  );
+  // Every filter is applied by the API to the whole slate, so the count and the pages are of the filtered list.
+  const rows = q.data?.items ?? [];
   const reset = () => setOffset(0);
+  // Another date is another slate: the page position and the chosen game belong to the old one.
+  useEffect(() => {
+    setOffset(0);
+    setGame("");
+  }, [date]);
 
   const addManual = (p: PropRow) => {
     setPrefill({ game_id: p.game_id, player_id: p.player_id, player_name: p.player_name, market: p.market, line: p.line });
@@ -54,13 +56,13 @@ export default function PlayerPropsPage() {
   };
 
   // Phones: the five selects live in a sheet; what is switched on shows as removable labels (Project Pocket).
-  const LINEUP_WORD: Record<string, string> = { confirmed: "Confirmed lineup", projected: "Projected lineup", unknown: "Lineup awaited" };
+  const LINEUP_WORD: Record<string, string> = { confirmed: "Confirmed lineup", projected: "Projected lineup (not official)", unknown: "Lineup awaited" };
   const activeFilters: ActiveFilter[] = [
     game && { key: "game", label: games.data?.games.find((g) => String(g.id) === game)?.label ?? "Game", onRemove: () => { setGame(""); reset(); } },
     team && { key: "team", label: team, onRemove: () => { setTeam(""); reset(); } },
     market && { key: "market", label: q.data?.markets.find((m) => m.key === market)?.label ?? market, onRemove: () => { setMarket(""); reset(); } },
-    lineup && { key: "lineup", label: LINEUP_WORD[lineup] ?? lineup, onRemove: () => setLineup("") },
-    ready && { key: "ready", label: ready === "ready" ? "Model ready" : "Model not ready", onRemove: () => setReady("") },
+    lineup && { key: "lineup", label: LINEUP_WORD[lineup] ?? lineup, onRemove: () => { setLineup(""); reset(); } },
+    ready && { key: "ready", label: ready === "ready" ? "Model ready" : "Model not ready", onRemove: () => { setReady(""); reset(); } },
   ].filter(Boolean) as ActiveFilter[];
 
   return (
@@ -112,15 +114,15 @@ export default function PlayerPropsPage() {
           </Select>
         </Field>
         <Field label="Lineup status">
-          <Select value={lineup} onChange={(e) => setLineup(e.target.value)}>
+          <Select value={lineup} onChange={(e) => { setLineup(e.target.value); reset(); }}>
             <option value="">Any</option>
             <option value="confirmed">Confirmed</option>
-            <option value="projected">Projected</option>
+            <option value="projected">Projected (not official)</option>
             <option value="unknown">Awaiting</option>
           </Select>
         </Field>
         <Field label="Model">
-          <Select value={ready} onChange={(e) => setReady(e.target.value)}>
+          <Select value={ready} onChange={(e) => { setReady(e.target.value); reset(); }}>
             <option value="">Any</option>
             <option value="ready">Ready</option>
             <option value="not_ready">Not ready</option>

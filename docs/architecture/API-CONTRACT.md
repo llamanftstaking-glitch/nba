@@ -458,9 +458,10 @@ role may start conversations, send messages, edit memory, run briefings or view/
 ## GIZER LIVE (observed in-game data) — added 2026-11-26
 
 All under `/api/v1`, session required; follow/milestone writes need the owner role and CSRF. GET and POST only.
-Everything is an **observation our server polled** (about every 15 s while a game is in progress): never call it
+Everything is an **observation our server polled** (every 60 s while a game is in progress since 2026-12-08, D-049;
+setting `GIZER_LIVE_POLL_SECONDS`; it was 15 s before): never call it
 real-time. Every game-shaped object carries freshness: `observed_at`, `provider_updated_at`, `age_s`, `stale`
-(true when a game in progress has not been observed for 90 s), `feed` (`ok`|`stale`|`not_started`). When `stale`
+(true when a game in progress has not been observed for 240 s, setting `GIZER_LIVE_STALE_SECONDS`; it was 90 s before D-049), `feed` (`ok`|`stale`|`not_started`). When `stale`
 is true show "Delayed — last update <time>" and keep showing the last values. A `null` number means the source has
 not published it: show "—", never 0.
 
@@ -471,7 +472,9 @@ period_label ("Q1".."Q4","OT","2OT",""), clock (only while live), home:{team_id,
 away:{…}, version, followed, favorite_team, …freshness}`.
 `status` ∈ `scheduled|live|halftime|end_period|overtime|final|delayed|postponed|suspended|cancelled`. A game is `live`
 only when the provider says so. Followed games/favourite teams sort first, then live, halftime, scheduled, final.
-`GET /live/games` is the same.
+`GET /live/games` is the same. The browser still reads the scoreboard every 15 s while games are in progress (60 s
+otherwise, paused while the tab is hidden; `apps/web/lib/live.ts`), against data the server refreshes every 60 s:
+most of those reads return the same observation. `poll_note` states the server cadence from the setting.
 
 ### Game centre
 * `GET /live/games/{id}` → `GameRow` + `{mode: "pregame"|"live"|"final"|status, team_stats, leaders:{home:{pts,reb,ast:{player_id,name,value}|null},away},
@@ -501,6 +504,8 @@ only when the provider says so. Followed games/favourite teams sort first, then 
   the game's `version` changes and at least every ~15 s; comment lines `: keep-alive` between; `event: end` after 5 minutes —
   reconnect. On each `data`, refetch whichever tab is open if `version` increased. On error use backoff (1 s, 2 s, 5 s, 10 s)
   and show "Reconnecting…"; fall back to polling `GET /live/games/{id}` every 15 s if the stream cannot be opened.
+  The ~15 s resend and the 15 s fallback read our database; they do not make the data newer than the server's
+  60 s poll of the provider.
 
 ### Players, watchlist, milestones
 * `GET /live/players/{player_id}?date=` → `{player_id, name, headshot_url, date, followed, live:{game_id, label, status, status_label,

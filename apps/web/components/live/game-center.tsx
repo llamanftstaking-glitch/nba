@@ -12,7 +12,7 @@ import { EmptyState, ErrorState, LoadingState, QueryView } from "@/components/ui
 import { Tabs } from "@/components/ui/tabs";
 import { cn } from "@/lib/cn";
 import { DLink } from "@/lib/date";
-import { fmtDateTimeET, fmtNum, fmtSigned } from "@/lib/format";
+import { fmtClockET, fmtDateTimeET, fmtNum, fmtSigned } from "@/lib/format";
 import { isInProgress, live, type BoxRow, type BoxTeam, type GameCenter, type GameRow, type Leaders, type Play, type RotationTeam, type StreamState } from "@/lib/live";
 import { teamColor } from "@/lib/team-colors";
 import { StackedBoard } from "./board";
@@ -27,7 +27,7 @@ export function ScoreHeader({ g, stream }: { g: GameRow; stream: StreamState }) 
   // The compact matchup header: the same stacked scoreboard as the home page, one size down, and it
   // stays in view while the tabs scroll. The status slot carries Final, the clock, Delayed or Reconnecting.
   return (
-    <header className="sticky top-0 z-20 -mx-[var(--gutter)] bg-bg px-[var(--gutter)] pt-2 md:top-[var(--bar-h)]" data-testid="score-header" data-status={g.status} data-version={g.version}>
+    <header className="sticky top-[calc(var(--bar-h)+env(safe-area-inset-top,0px))] z-20 -mx-[var(--gutter)] bg-bg px-[var(--gutter)] pt-2" data-testid="score-header" data-status={g.status} data-version={g.version}>
       <h1 className="sr-only">
         {g.away.name} at {g.home.name} · game centre
       </h1>
@@ -39,6 +39,10 @@ export function ScoreHeader({ g, stream }: { g: GameRow; stream: StreamState }) 
             <StatusChip g={g} />
             {stream === "reconnecting" ? (
               <span className="text-2xs font-bold text-warn" data-testid="stream-state" data-state="reconnecting">Reconnecting…</span>
+            ) : stream === "delayed" ? (
+              <span className="text-xs font-semibold text-warn" data-testid="stream-state" data-state="delayed">
+                Delayed — no answer from the server; last update {fmtClockET(g.observed_at) ?? "not available"}
+              </span>
             ) : (
               <FreshnessMark f={g} long className="!whitespace-normal !font-normal" />
             )}

@@ -2,10 +2,14 @@
 
 Only checks that were actually executed are listed, with where they ran.
 
+This report is a record of 2026-11-24 and its figures are of that date. Later figures: the backend suite was 263
+passed on the production commit `aff264e` (`docs/operations/AUDIT-2026-12-09.md`), and CHANGELOG.md records 277 on
+`main` after the audit fixes (not released). Lines below that are no longer true are marked "Update 2026-12-10".
+
 ## Automated
 | Check | Where | Result |
 |---|---|---|
-| Backend test suite (`pytest`) | local, PostgreSQL 16 | **94 passed, 0 failed** |
+| Backend test suite (`pytest`) | local, PostgreSQL 16 | **94 passed, 0 failed** (2026-11-24; see the note above for later counts) |
 | Lint (`ruff --select E9,F`) | local | passed |
 | Frontend typecheck, lint, production build | local (frontend agent and again before integration) | passed |
 | `npm audit --omit=dev --audit-level=high` | local | 0 vulnerabilities |
@@ -39,7 +43,10 @@ origin rules (owner-entered capped, hypothetical rejected, no auto-ticketing), p
 
 ## Not verified
 * Anything on Server M (no access): deployment, HTTPS, production scheduler, reboot recovery on the server.
-* The Odds API against the live service (no key).
+  Update 2026-12-10: DEPLOYED 2026-11-24; from outside, `/api/v1/health/ready` reported the database, a worker and
+  the scheduler ready (audit 2026-12-09). Reboot recovery and backup and restore on the server: still NOT VERIFIED.
+* The Odds API against the live service (no key). Update 2026-12-10: the owner entered a key in Settings on
+  2026-12-07 (D-045); a fetch against the live service is still NOT VERIFIED.
 * Confirmed-lineup capture at tipoff on a live game (logic is tested with fixtures; no game tipped during the session).
 * Settlement of real paper tickets (first settlement runs at 04:00 ET after the first slate).
 * Load and penetration testing. Screenshots at 1920/1280/1024/768/430 were checked by automated overflow and

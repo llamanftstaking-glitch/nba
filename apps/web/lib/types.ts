@@ -726,7 +726,8 @@ export type PropRow = {
   lineup_status: LineupStatus;
   model_ready: boolean;
   model_status: string;
-  selection: { id: number; side: string; classification: string; prob: number | null; prob_low: number | null; prob_high: number | null } | null;
+  /** The evaluated record chosen for this row. `line` and `book` say what the probability is an estimate OF. */
+  selection: { id: number; side: string; line: number | null; book: string | null; classification: string; prob: number | null; prob_low: number | null; prob_high: number | null } | null;
   updated_at: string | null;
 };
 export type PropMarketInfo = { key: string; label: string; stat: string; operational: boolean; note: string | null };

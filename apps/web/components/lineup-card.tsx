@@ -57,7 +57,10 @@ const STATUS: Record<string, StatusStyle> = {
 
 function TeamColumn({ lu, align }: { lu: TeamLineup; align: "left" | "right" }) {
   const s = STATUS[lu.status] ?? UNKNOWN;
-  const mayNot = [...lu.bench.filter((p) => p.availability.toLowerCase() !== "available"), ...lu.unavailable];
+  // "Not yet submitted" and "unknown (…)" say the team's report is missing, not that this player is doubtful: they are
+  // not listed one by one here.
+  const reportMissing = (a: string) => a.startsWith("not yet submitted") || a.startsWith("unknown (");
+  const mayNot = [...lu.bench.filter((p) => { const a = p.availability.toLowerCase(); return a !== "available" && !reportMissing(a); }), ...lu.unavailable];
   return (
     <div className="min-w-0 flex-1" data-testid="lc-team" data-team={lu.team.abbr} data-lineup-status={lu.status}>
       <div className={cn("flex items-center gap-2", align === "right" && "flex-row-reverse text-right")}>

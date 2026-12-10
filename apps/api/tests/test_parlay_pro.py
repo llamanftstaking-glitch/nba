@@ -425,7 +425,49 @@ def test_odds_api_is_on_demand_and_refuses_without_key_or_credits(app, monkeypat
     import inspect
 
     from gizer import jobs
-    assert "ingest_player_props(" not in inspect.getsource(jobs)                 # never polled automatically
+    assert "ingest_player_props(" not in inspect.getsource(jobs)                 # the all-markets ingest is never scheduled
+    # D-051: the only scheduled use of The Odds API is one daily fetch of the configured markets.
+    assert [e[0] for e in jobs.SCHEDULE if "odds" in e[6].lower() or e[0] == "fanduel_daily"] == ["fanduel_daily"]
+    assert sum(1 for e in jobs.SCHEDULE if e[0] == "fanduel_daily") == 1 and "fetch_oddsapi" not in inspect.getsource(jobs).replace(
+        "ingestion.fetch_oddsapi_daily(d)", "")
+
+
+def test_daily_fanduel_fetch_is_two_markets_all_or_nothing(app, monkeypatch):
+    """D-051: the scheduled fetch asks for the configured markets only, for games not yet started, and asks for nothing
+    when the month's credits do not cover every game."""
+    from gizer import credentials
+    monkeypatch.setattr(credentials, "odds_api_configured", lambda: True)
+    asked = []
+
+    class Fake:
+        used = 0
+
+        def month_usage(self):
+            return self.used
+
+        def events(self):
+            asked.append("events")
+            return []
+
+        def player_props(self, event_id, markets=()):
+            raise AssertionError("no event is listed in this fixture")
+
+    with gdb.session_scope() as s:
+        n = len([g for g in s.scalars(select(gdb.Game).where(gdb.Game.game_date == SLATE, gdb.Game.status == "scheduled"))
+                 if g.tipoff_utc is None or g.tipoff_utc > gdb.utcnow()])
+    p = Fake()
+    r = ingestion.fetch_oddsapi_daily(SLATE, provider=p)
+    if n == 0:
+        assert r["ran"] is False and "before tip-off" in r["reason"]
+    else:
+        assert r["ran"] is True and r["markets"] == ["player_points", "player_rebounds"] and len(r["games"]) == n
+        assert r["credits_estimated"] == 0 and all(g["reason"] == "The Odds API lists no event for this game." for g in r["games"])
+        p.used = ingestion.get_settings().odds_api_monthly_quota - (2 * n - 1)      # one credit short of all games
+        asked.clear()
+        r = ingestion.fetch_oddsapi_daily(SLATE, provider=p)
+        assert r["ran"] is False and "insufficient" in r["reason"] and r["credits_needed"] == 2 * n and asked == []
+    monkeypatch.setattr(ingestion.get_settings(), "odds_api_daily_markets", "", raising=False)
+    assert ingestion.fetch_oddsapi_daily(SLATE, provider=p)["ran"] is False
 
 
 # ---------------------------------------------------------------- scanners

@@ -41,15 +41,18 @@ function useKeyboardOpen(): boolean {
     const vv = window.visualViewport;
     if (!vv) return;
     const read = () => {
-      const up = window.innerHeight - vv.height > 140;
+      // Pinch-zoom shrinks the visual viewport too; only an unzoomed page that lost height has a keyboard on it.
+      const up = vv.scale <= 1.01 && window.innerHeight - vv.height > 140;
       setOpen(up);
       if (up) document.documentElement.dataset.kb = "1";
       else delete document.documentElement.dataset.kb;
     };
     read();
     vv.addEventListener("resize", read);
+    vv.addEventListener("scroll", read);
     return () => {
       vv.removeEventListener("resize", read);
+      vv.removeEventListener("scroll", read);
       delete document.documentElement.dataset.kb;
     };
   }, []);

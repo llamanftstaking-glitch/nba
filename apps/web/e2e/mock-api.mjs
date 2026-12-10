@@ -522,7 +522,7 @@ function propRows() {
       proj_min: has ? 33 : null, projection: has ? +(avg(last10, stat) * 1.02).toFixed(1) : null, p10: has ? +(avg(last10, stat) * 0.6).toFixed(1) : null, p90: has ? +(avg(last10, stat) * 1.45).toFixed(1) : null,
       availability: pid === 9004 ? "Questionable" : "available", lineup_role: !has ? null : pid === 9002 ? "bench" : "starter", lineup_status: pid === 9005 ? "confirmed" : pid === 9003 ? "unknown" : "projected",
       model_ready: stat !== "pra" && has, model_status: stat === "pra" ? "FIXTURE: candidate, not promoted" : has ? "production" : "FIXTURE: insufficient history",
-      selection: sel ? { id: sel.id, side: sel.side, classification: sel.classification, prob: sel.prob, prob_low: sel.prob_low, prob_high: sel.prob_high } : null, updated_at: has ? iso(38) : null };
+      selection: sel ? { id: sel.id, side: sel.side, line: sel.line ?? null, book: sel.book ?? null, classification: sel.classification, prob: sel.prob, prob_low: sel.prob_low, prob_high: sel.prob_high } : null, updated_at: has ? iso(38) : null };
   };
   const B = "FIXTUREBOOK";
   const base = [
@@ -547,6 +547,8 @@ function playerProps(q, gameId) {
   if (q.get("market")) items = items.filter((r) => r.market === q.get("market"));
   if (q.get("q")) items = items.filter((r) => r.player_name.toLowerCase().includes(q.get("q").toLowerCase()));
   if (q.get("quoted") === "true") items = items.filter((r) => r.origin !== null);
+  if (q.get("lineup_status")) items = items.filter((r) => r.lineup_status === q.get("lineup_status"));
+  if (q.get("model_ready")) items = items.filter((r) => r.model_ready === (q.get("model_ready") === "true"));
   return { date: q.get("date") || TODAY, markets: PROP_MARKETS, quote_status: { provider_configured: true, message: "FIXTURE: provider quotes cover DET @ ORL and LAL @ DEN only." }, ...page(items, q) };
 }
 function createManual(body) {
@@ -2128,7 +2130,7 @@ function processRoute(method, path, q, body, role) {
   if (method === "POST" && path === "/process/check") return processCheck(body);
   if (!path.startsWith("/owner-slips")) return undefined;
   // reads: any signed-in user sees only their own slips (the fixture viewer has none); writes: owner only
-  if (method === "GET" && path === "/owner-slips") { const items = role === "owner" ? OWNER_SLIPS.map(osDict) : []; return { items, total: items.length, notes: ["FIXTURE: your own record of slips placed elsewhere, not GIZER picks."] }; }
+  if (method === "GET" && path === "/owner-slips") { const all = role === "owner" ? OWNER_SLIPS.map(osDict) : []; const off = Number(q?.get?.("offset") ?? 0) || 0, lim = Number(q?.get?.("limit") ?? 50) || 50; const items = all.slice(off, off + lim); return { items, total: all.length, notes: ["FIXTURE: your own record of slips placed elsewhere, not GIZER picks."] }; }
   if (method === "GET" && path === "/owner-slips/summary") return role === "owner" ? ownerSummary() : { batch_size: 20, logged: 0, settled: 0, open: 0, enough: false, message: "Not enough slips yet: 0 of 20 settled. Judge the process in batches of 20+.", batches: [], current: null, notes: [] };
   if (role !== "owner") return OWNER_ONLY();
   if (method === "POST" && path === "/owner-slips") {

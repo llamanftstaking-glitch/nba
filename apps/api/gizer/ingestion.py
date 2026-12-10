@@ -37,9 +37,15 @@ def upsert_game(s, rec: GameRec) -> Game:
     if g is None and rec.espn_event_id:
         g = s.scalar(select(Game).where(Game.espn_event_id == rec.espn_event_id))
     if g is None:
-        g = s.scalar(select(Game).where(Game.home_team_id == rec.home_team_id, Game.away_team_id == rec.away_team_id,
-                                        Game.game_date.between(rec.game_date - timedelta(days=1),
-                                                               rec.game_date + timedelta(days=1))))
+        # The same two teams on the same date first. A neighbouring date is the same game only when that game is not
+        # finished (a reschedule): two teams can meet on consecutive days, and today's game must never be attached to
+        # yesterday's final.
+        same = (Game.home_team_id == rec.home_team_id, Game.away_team_id == rec.away_team_id)
+        g = s.scalar(select(Game).where(*same, Game.game_date == rec.game_date).order_by(Game.id).limit(1))
+        if g is None:
+            g = s.scalar(select(Game).where(*same, Game.status != "final", Game.game_date.in_(
+                [rec.game_date - timedelta(days=1), rec.game_date + timedelta(days=1)])).order_by(Game.game_date, Game.id).limit(1))
+    existed = g is not None
     if g is None:
         if rec.nba_game_id:
             gid = rec.nba_game_id
@@ -62,7 +68,8 @@ def upsert_game(s, rec: GameRec) -> Game:
         g.venue = rec.venue
     # never regress a final game back to scheduled; and the second schedule source knows only that a game exists, so it
     # never changes the status of a game that is already under way
-    if not (g.status == "final" and rec.status != "final") and not (rec.provider == "oddsapi" and g.status == "live"):
+    # ... nor of any game it did not create (a postponed game must not come back as scheduled).
+    if not (g.status == "final" and rec.status != "final") and not (rec.provider == "oddsapi" and existed):
         g.status = rec.status
     if rec.status == "final" and rec.home_points is not None:
         g.home_points, g.away_points = rec.home_points, rec.away_points
@@ -161,8 +168,39 @@ def ingest_slate(d: date, provider: EspnProvider | None = None) -> dict:
             "odds_available": bool(odds)}
 
 
+QUOTE_CHECKS_KEY = "quote_checks"   # settings row: {"<provider>|<game id>": ISO time the provider last answered with quotes for that game}
+
+
+def record_quote_checks(s, seen: set[tuple[str, str]], now: datetime | None = None) -> None:
+    """Remember that `provider` answered with quotes for `game` just now. An unchanged quote appends no row, so this is
+    the only record that a price was looked at again; it is kept per game because a fetch for one game says nothing
+    about another's. Entries older than three days are dropped."""
+    if not seen:
+        return
+    from .db import get_setting, set_setting
+    now = now or utcnow()
+    cur = dict(get_setting(s, QUOTE_CHECKS_KEY, {}) or {})
+    floor = (now - timedelta(days=3)).isoformat()
+    cur = {k: v for k, v in cur.items() if isinstance(v, str) and v >= floor}
+    for provider, gid in seen:
+        cur[f"{provider}|{gid}"] = now.isoformat()
+    set_setting(s, QUOTE_CHECKS_KEY, cur)
+
+
+def quote_checks(s) -> dict[str, datetime]:
+    from .db import get_setting
+    out = {}
+    for k, v in (get_setting(s, QUOTE_CHECKS_KEY, {}) or {}).items():
+        try:
+            out[k] = datetime.fromisoformat(v)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 def store_odds(s, odds: list[OddsRec], espn_to_game: dict | None = None) -> int:
     n = 0
+    seen: set[tuple[str, str]] = set()
     for o in odds:
         gid = (espn_to_game or {}).get(o.espn_event_id)
         if gid is None and o.home_team_id and o.game_date:
@@ -171,6 +209,7 @@ def store_odds(s, odds: list[OddsRec], espn_to_game: dict | None = None) -> int:
                                                  Game.game_date == o.game_date))
         if gid is None:
             continue
+        seen.add((o.provider, gid))
         subject_id = None
         if o.subject_type == "player":
             subject_id = match_player(s, o.subject_name, [o.home_team_id, o.away_team_id])
@@ -183,12 +222,13 @@ def store_odds(s, odds: list[OddsRec], espn_to_game: dict | None = None) -> int:
             OddsSnapshot.book == o.book, OddsSnapshot.subject_id.is_not_distinct_from(subject_id),
         ).order_by(OddsSnapshot.id.desc()).limit(1))
         if last is not None and last.line == o.line and last.price_american == o.price_american:
-            # unchanged quote: record nothing, but freshness is tracked through provider_calls
+            # unchanged quote: no new row; the look itself is recorded per game below
             continue
         s.add(OddsSnapshot(game_id=gid, market=o.market, subject_type=o.subject_type, subject_id=subject_id,
                            side=o.side, line=o.line, price_american=o.price_american, book=o.book,
                            provider=o.provider, source_published_at=o.source_published_at))
         n += 1
+    record_quote_checks(s, seen)
     return n
 
 
@@ -684,8 +724,9 @@ def ingest_draftkings(now: datetime | None = None, provider=None, game_ids: list
     return out
 
 
-def fetch_oddsapi_game(game_id: str, provider: OddsApiProvider | None = None) -> dict:
-    """On-demand player props for ONE game from The Odds API (owner-triggered; never polled automatically).
+def fetch_oddsapi_game(game_id: str, provider: OddsApiProvider | None = None, markets: tuple[str, ...] | None = None) -> dict:
+    """Player props for ONE game from The Odds API: owner-triggered (all markets), or the once-a-day scheduled fetch
+    of the markets in `odds_api_daily_markets` (D-051). Never polled through the day.
 
     Refuses without a key, and refuses before any credit-costing call when the month's remaining credits do not cover
     the request (11 markets x 1 region = at most 11 credits; the events listing costs nothing)."""
@@ -696,7 +737,10 @@ def fetch_oddsapi_game(game_id: str, provider: OddsApiProvider | None = None) ->
     if not odds_api_configured():
         return {"available": False, "reason": "The Odds API is not configured (no key)."}
     p = provider or OddsApiProvider()
-    cost = len(PROP_MARKETS)
+    markets = tuple(m for m in (markets or tuple(PROP_MARKETS)) if m in PROP_MARKETS)
+    if not markets:
+        return {"available": False, "reason": "No supported market was requested."}
+    cost = len(markets)
     remaining = cfg.odds_api_monthly_quota - p.month_usage()
     if remaining < cost:
         return {"available": False, "reason": f"Monthly credit budget insufficient: {remaining} remaining, {cost} needed.",
@@ -713,7 +757,7 @@ def fetch_oddsapi_game(game_id: str, provider: OddsApiProvider | None = None) ->
                    and name_to_team(e.get("away_team", "")) == away), None)
         if ev is None:
             return {"available": False, "reason": "The Odds API lists no event for this game."}
-        recs = p.player_props(ev["id"])
+        recs = p.player_props(ev["id"], markets=markets)
     except QuotaExceeded as e:
         return {"available": False, "reason": str(e)}
     except ProviderError as e:
@@ -740,6 +784,41 @@ def fetch_oddsapi_game(game_id: str, provider: OddsApiProvider | None = None) ->
                          "source_ref": str(ev["id"])[:120]})
         rec = MK.record(s, "oddsapi", rows, now)
     return {"available": True, "odds_rows_appended": n, "observations": rec["counts"], "credits_estimated": cost}
+
+
+def fetch_oddsapi_daily(d: date | None = None, provider: OddsApiProvider | None = None) -> dict:
+    """The scheduled daily fetch (D-051): the configured markets for every game of `d` that has not started. All or
+    nothing: when the month's remaining credits do not cover every such game, nothing is requested and the reason is
+    returned, so the owner's manual fetches are never starved by a half-run."""
+    from .credentials import odds_api_configured
+    from .providers import PROP_MARKETS
+    cfg = get_settings()
+    d = d or today_et()
+    markets = tuple(m.strip() for m in cfg.odds_api_daily_markets.split(",") if m.strip() in PROP_MARKETS)
+    if not markets:
+        return {"ran": False, "reason": "No daily market is configured (GIZER_ODDS_API_DAILY_MARKETS is empty)."}
+    if not odds_api_configured():
+        return {"ran": False, "reason": "The Odds API is not configured (no key)."}
+    now = utcnow()
+    with session_scope() as s:
+        todo = [g.id for g in s.scalars(select(Game).where(Game.game_date == d, Game.status == "scheduled").order_by(Game.tipoff_utc, Game.id))
+                if g.tipoff_utc is None or g.tipoff_utc > now]
+    if not todo:
+        return {"ran": False, "reason": "No game on this date is still before tip-off.", "date": d.isoformat()}
+    p = provider or OddsApiProvider()
+    need, remaining = len(markets) * len(todo), cfg.odds_api_monthly_quota - p.month_usage()
+    if remaining < need:
+        return {"ran": False, "date": d.isoformat(), "credits_remaining": remaining, "credits_needed": need,
+                "reason": f"Monthly credit budget insufficient: {remaining} remaining, {need} needed for {len(todo)} games."}
+    games, rows = [], 0
+    for gid in todo:
+        r = fetch_oddsapi_game(gid, provider=p, markets=markets)
+        rows += int(r.get("odds_rows_appended") or 0)
+        games.append({"game_id": gid, "available": bool(r.get("available")), "reason": r.get("reason")})
+    ok = sum(1 for g in games if g["available"])
+    return {"ran": True, "date": d.isoformat(), "markets": list(markets), "games": games, "games_fetched": ok,
+            "odds_rows_appended": rows, "credits_estimated": len(markets) * ok,
+            "credits_remaining": max(0, remaining - len(markets) * ok)}
 
 
 def _odds_cfg() -> bool:

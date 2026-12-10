@@ -5,7 +5,6 @@
  */
 export function safeNext(raw: string | null | undefined, origin: string = typeof window === "undefined" ? "http://localhost" : window.location.origin): string {
   if (!raw || raw[0] !== "/" || raw.length > 2048) return "/";
-  // eslint-disable-next-line no-control-regex
   if (/[\\\u0000-\u001f\u007f]/.test(raw) || raw.startsWith("//")) return "/";
   let url: URL;
   try {

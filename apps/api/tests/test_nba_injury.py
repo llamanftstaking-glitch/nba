@@ -392,3 +392,16 @@ def test_a_refusal_by_the_host_is_an_error_not_an_unpublished_report(db, monkeyp
         last = s.scalar(select(gdb.ProviderCall).where(gdb.ProviderCall.provider == "nba_official").order_by(gdb.ProviderCall.id.desc()))
         assert last.ok is False and "no report" in last.error        # the status line shows it
         assert "nba_official" in {x["provider"] for x in ingestion.provider_status(s)}
+
+
+def test_storing_quotes_records_the_look_per_provider_and_game(db):
+    """Audit B5: an unchanged quote appends no row, so the look is recorded per game; old entries are dropped."""
+    from datetime import timedelta
+    with gdb.session_scope() as s:
+        now = gdb.utcnow()
+        ingestion.record_quote_checks(s, {("oddsapi", "G1")}, now - timedelta(days=4))
+        ingestion.record_quote_checks(s, {("oddsapi", "G2"), ("espn", "G2")}, now)
+        got = ingestion.quote_checks(s)
+        assert set(got) == {"oddsapi|G2", "espn|G2"} and got["oddsapi|G2"] == now
+        ingestion.record_quote_checks(s, set())                           # nothing seen: nothing written
+        assert set(ingestion.quote_checks(s)) == {"oddsapi|G2", "espn|G2"}

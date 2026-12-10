@@ -1,12 +1,54 @@
 # Changelog
 
+## Audit 2026-12-09 fixes, part 5: display and logic items (F1 to F13, B5, B6, B8, B10 to B12, B15 to B17, B19). NOT released
+Screens
+* **Prop drawer (F1).** The model probability is shown with the side, line and book it is an estimate of, and is
+  not shown when the evaluated record's line is not the line quoted on the row.
+* **Parlay Builder (F2).** Choosing a game from a scanner view opens that game (two address changes in one tap no
+  longer drop each other).
+* **Slip (F3).** While a changed slip is being checked, the previous slip's answer is not used for the paper
+  ticket, the joint estimate or JARVIS.
+* **Player Props (F4, F5).** Lineup status and Model are filtered by the API over the whole slate; the page position
+  and the chosen game are cleared when the date changes (Top Picks too).
+* **Game centre (F6).** The score header sticks below the top bar on phones.
+* **Process check (F7).** A slip that has just been logged is no longer reported as "also on logged slip #N".
+* **Combination card (F8).** "Leg-price product (not a quote)" and "Model estimate" replace "Combined leg odds" and
+  "Model hit chance".
+* **Projected lineups (F9).** The short label reads "Projected (not official)" everywhere and wraps on narrow rows.
+* **Phone (F10, F12).** Pinch-zoom no longer hides the tab bar. An installed app reopened on a new Eastern date, or
+  after ten minutes away, reads everything again.
+* **Live header (F11).** "Delayed — no answer from the server" after 90 seconds without an answer during a game.
+* **My slips (F13).** The count is of every logged slip; "Show 50 more" reads the next page. Saved slips are read in
+  full (200 is the most that can exist).
+Rules and data
+* **Quote freshness (B5).** A quote counts as looked at again only by a call that carries quotes (not the schedule
+  list, a game summary or the injury page), and, for quotes stored through `store_odds` (ESPN game lines, The Odds
+  API), only by a look at that game: `settings["quote_checks"]`, per provider and game. Not done: a Kalshi contract
+  that stops being offered still leaves its last price in place when nothing else withdraws it.
+* **Fetch then evaluate (B6).** A FanDuel fetch queues its own update edition (keyed by slate date and minute) instead
+  of sharing the availability watch's ten-minute key; the note says which case happened.
+* **Box-score history (B8)** is judged for the teams of the record, not league-wide only.
+* **JARVIS (B10)** reads `current_status` from availability events (titles read "-> None" before) and reads a
+  player's availability from the latest report for the game's date.
+* **Live top picks (B11)** finds a pick's settlement by leg key, so a pick from a later edition is no longer
+  "awaiting settlement" for ever. **Stale feed (B12):** a feed that stopped before tip-off is shown as stale once
+  tip-off has passed.
+* **Live cadence (B15):** a row left at "live" from yesterday no longer keeps the 60 s cadence after 04:00 ET.
+  **Schedule (B16, B17):** a game is matched on its own date first and never attached to a finished game of a
+  neighbouring date; the second schedule source never changes the status of a game it did not create; an ESPN answer
+  with no events list is an error, not an empty day. **Forward evidence (B19):** a ticket with no stored
+  probability is skipped instead of counted as 0%.
+* Tests: backend 283 passed (new file `tests/test_audit_2026_12.py`); browser results in `docs/mobile/TEST-REPORT.md`.
+* Not done from the audit: B18 (one shared forbidden-vocabulary list), F14 (the list of small items), F15 (owner
+  decision on the disclaimer wording), S5 to S14, O3 to O5 and O8 (server and owner).
+
 ## Audit 2026-12-09 fixes, part 4: the updater's release gate. NOT released
 * `scripts/auto-update.sh` deploys a commit only when it is already on `main` and when this project's four named
   checks (`api`, `web`, `secrets`, `images`; `GIZER_AU_REQUIRED_CHECKS`) are all present with conclusion `success`.
   Before, any commit on `production` whose checks (whatever they were) had all passed was deployed. A re-run of a
   check replaces its earlier attempt. Names confirmed against the real check runs of `aff264e`.
 * Updater tests: 92 passed in a Linux container (7 new). Protecting the `production` branch on GitHub is still the
-  owner's action and is still needed: this script is the second lock, not the first.
+  owner's action and is still needed: this script is the second safeguard, not the first.
 
 ## Audit 2026-12-09 fixes, part 3: sign-in redirect, page headers, AI budget count. NOT released
 * The destination after sign-in is parsed and must be a path on this site; backslash and control-character forms are

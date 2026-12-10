@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select, text
 
 from . import ai_budget
-from .db import (Combo, InjurySnapshot, JarvisBriefing, JarvisEvent, JarvisMemory, JarvisToolCall, ModelVersion, Player,
+from .db import (Combo, JarvisBriefing, JarvisEvent, JarvisMemory, JarvisToolCall, ModelVersion, Player,
                  ResearchEvent, Selection, session_scope, utcnow)
 
 MAX_RESULT_CHARS = 9_000      # each tool result is re-sent on every later step of the turn: size is cost
@@ -434,10 +434,12 @@ def _audit_selection(s, x: Selection, now) -> dict:
         for r in s.scalars(select(ResearchEvent).where(ResearchEvent.kind == "availability_change",
                                                        ResearchEvent.created_at > x.verified_at).order_by(ResearchEvent.id.desc()).limit(200)):
             if str((r.detail or {}).get("player_id")) == str(x.subject_id):
-                changes.append(_pick(r.detail, ("player_name", "previous_status", "new_status", "material")) | {"at": r.created_at})
+                changes.append(_pick(r.detail, ("player_name", "previous_status", "current_status", "material")) | {"at": r.created_at})
     latest_inj = None
     if x.subject_type == "player":
-        latest_inj = s.scalar(select(InjurySnapshot).where(InjurySnapshot.player_id == x.subject_id).order_by(InjurySnapshot.id.desc()))
+        # the latest report as it applies to this game's date, never "the latest row ever stored for the player"
+        from .ingestion import Availability
+        latest_inj = Availability(s, x.game_date).by_player.get(x.subject_id)
     quote_at = ev.get("quote_at")
     return {"id": x.id, "edition_id": x.edition_id, "game_id": x.game_id, "game_label": ev.get("game_label"),
             "subject": x.subject_name, "market": x.market, "side": x.side, "line": x.line, "price_american": x.price_american,

@@ -1,7 +1,8 @@
 # JARVIS — tool registry
 
-`apps/api/gizer/jarvis_tools.py` is the complete list of what the assistant can do. `GET /api/v1/jarvis/tools`
-returns it. A tool is a typed function over an existing application service; results are JSON bounded to 14,000
+`apps/api/gizer/jarvis_tools.py` is the complete list of what the assistant can do: 66 tools in the `TOOLS`
+registry (counted 2026-12-10), 64 read-only and 2 that write (`remember`, `request_research_job`).
+`GET /api/v1/jarvis/tools` returns it. A tool is a typed function over an existing application service; results are JSON bounded to 14,000
 characters by shortening lists (never by cutting a value in half) and marked when shortened.
 
 | Group | Tools |
@@ -17,6 +18,7 @@ characters by shortening lists (never by cutting a value in half) and marked whe
 | Learning | get_model_error_history, get_paper_testing_results, get_settled_research_records |
 | Operations | get_agent_status, get_data_provider_health, get_system_health, get_ai_budget_status, get_recent_events, get_briefings |
 | Live | get_live_scoreboard, get_live_game_state, get_live_boxscore, get_live_player_statistics, get_live_play_by_play, get_live_rotation_history, get_live_team_statistics, get_followed_games, get_followed_players, get_pregame_projection_comparison, get_paper_research_progress |
+| CORTEX (read-only) | search_basketball_knowledge (knowledge library search; short records with slugs), get_basketball_concept (one full knowledge record by slug, with sources and whether it was checked against one), get_player_dna (evidence-derived player profile with the rule behind each archetype), get_team_dna (evidence-derived team profile and rotation tendencies; coach identity is not held), get_knowledge_coverage (what CORTEX holds and what is not built), get_knowledge_sources (the source registry) |
 | Memory | recall_memory, remember *(write: its own memory only)* |
 | Jobs | request_research_job *(write: queues `availability_watch` or `market_watch`, at most once per 10 minutes each)* |
 
