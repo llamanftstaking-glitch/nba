@@ -174,3 +174,9 @@ IMPLEMENTED, TESTED (backend 289 passed; checked on the 2026-12-10 slate in a de
 and the slip's joint estimate use risk-approved records only (D-052 (1)); availability through `Availability`
 (D-050). This closes the last "fix first" item of `docs/operations/AUDIT-2026-12-09.md`. The "Build ticket" panel, the
 results page and the builder options can now be built on it (Mac session). NOT VERIFIED on production data.
+
+## 2026-12-11: ticket builder defaults (D-053)
+IMPLEMENTED, TESTED (backend 290 passed; checked on the 2026-12-10 slate in a development copy): overs only, no game
+projected at 10 points or more, at most two of the day's slips per player, no player back from an absence; each
+changeable per request. NOT VERIFIED on production data. The panel (Mac session) should expose the five options and
+show `games` and `excluded`.

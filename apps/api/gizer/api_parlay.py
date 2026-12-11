@@ -693,6 +693,10 @@ KEY_PLAYER_RECENT_DAYS = 10     # ...and whose last appearance was within this m
 # Owner decision D-052 (1), audit B1: a ticket leg must be a record the risk officer approved (QUALIFIED). Everything
 # else (rejected, watchlist, stale, insufficient evidence, invalidated) is counted under `excluded`, never offered.
 SIT_OUT = ("out", "doubtful", "questionable", "game_time_decision", "unknown")
+# Owner decision D-053 (2026-12-11), after the 2026-12-10 slate: four defaults, each of which can be changed per request.
+TICKET_MAX_MARGIN = 10.0        # skip a game the team model projects to be decided by this many points or more
+TICKET_PLAYER_CAP = 2           # a player already on this many of the day's saved or logged slips is skipped
+RETURN_WINDOW, RETURN_MIN_PLAYED = 5, 3   # played fewer than 3 of the team's last 5 games = just back from an absence
 
 
 class TicketBody(BaseModel):
@@ -705,12 +709,54 @@ class TicketBody(BaseModel):
     prefer: str = Field(default="value", pattern=r"^(value|chance)$")
     min_usage: float | None = Field(default=20, ge=0, le=45)
     min_minutes: float | None = Field(default=25, ge=0, le=42)
+    sides: str = Field(default="over", pattern=r"^(over|any)$")
+    max_expected_margin: float | None = Field(default=TICKET_MAX_MARGIN, ge=3, le=30)
+    max_slips_per_player: int | None = Field(default=TICKET_PLAYER_CAP, ge=1, le=10)
+    skip_returning: bool = True
+    exclude_player_ids: list[int] = Field(default_factory=list, max_length=80)
 
     @model_validator(mode="after")
     def _stats(self):
         if self.stats is not None and (not self.stats or any(x not in TICKET_STATS for x in self.stats)):
             raise ValueError(f"stats must be chosen from {', '.join(TICKET_STATS)}")
         return self
+
+
+def player_slip_counts(s, game_ids: set[str]) -> dict[int, int]:
+    """How many of the saved research slips and the owner's logged slips already carry each player in these games.
+    One slip counts a player once."""
+    from .db import OwnerSlip
+    n: dict[int, int] = {}
+    for sl in s.scalars(select(ParlaySlip).where(ParlaySlip.deleted_at.is_(None)).order_by(ParlaySlip.id.desc()).limit(400)):
+        legs = (sl.snapshot or {}).get("legs") or []
+        for pid in {int(leg["subject_id"]) for leg in legs if isinstance(leg, dict) and leg.get("game_id") in game_ids
+                    and leg.get("subject_id") is not None and leg.get("market", "").startswith("player_")}:
+            n[pid] = n.get(pid, 0) + 1
+    for sl in s.scalars(select(OwnerSlip).order_by(OwnerSlip.id.desc()).limit(400)):
+        for pid in {int(leg["player_id"]) for leg in (sl.legs or []) if isinstance(leg, dict) and leg.get("game_id") in game_ids
+                    and leg.get("player_id") is not None}:
+            n[pid] = n.get(pid, 0) + 1
+    return n
+
+
+def returning_players(s, d, player_team: dict[int, int]) -> set[int]:
+    """Players (id -> team id) who appeared in fewer than RETURN_MIN_PLAYED of their team's last RETURN_WINDOW
+    completed games before `d`: back from an absence, so recent minutes and role are not yet known. A team with fewer
+    than RETURN_WINDOW completed games is not judged."""
+    from .db import PlayerBox
+    out: set[int] = set()
+    for tid in {t for t in player_team.values() if t}:
+        gids = list(s.scalars(select(Game.id).where(Game.status == "final", Game.game_date < d,
+                                                    (Game.home_team_id == tid) | (Game.away_team_id == tid))
+                              .order_by(Game.game_date.desc(), Game.id.desc()).limit(RETURN_WINDOW)))
+        if len(gids) < RETURN_WINDOW:
+            continue
+        mine = {pid for pid, t in player_team.items() if t == tid}
+        played = dict(s.execute(select(PlayerBox.player_id, func.count()).where(
+            PlayerBox.game_id.in_(gids), PlayerBox.team_id == tid, PlayerBox.minutes > 0,
+            PlayerBox.player_id.in_(mine)).group_by(PlayerBox.player_id)).all())
+        out |= {pid for pid in mine if played.get(pid, 0) < RETURN_MIN_PLAYED}
+    return out
 
 
 def build_ticket(s, body: TicketBody) -> dict:
@@ -736,7 +782,15 @@ def build_ticket(s, body: TicketBody) -> dict:
         rules.append(f"Usage of at least {body.min_usage:g}% over the last 10 games")
     if body.min_minutes is not None:
         rules.append(f"At least {body.min_minutes:g} projected minutes")
-    base = {"date": d.isoformat(), "request": body.model_dump(), "rules": rules, "legs": [], "by_game": [],
+    if body.sides == "over":
+        rules.append("Overs only")
+    if body.max_expected_margin is not None:
+        rules.append(f"No game the team model projects to be decided by {body.max_expected_margin:g} points or more")
+    if body.max_slips_per_player is not None:
+        rules.append(f"No player already on {body.max_slips_per_player} or more of the day's saved or logged slips")
+    if body.skip_returning:
+        rules.append(f"No player who appeared in fewer than {RETURN_MIN_PLAYED} of his team's last {RETURN_WINDOW} games")
+    base = {"date": d.isoformat(), "request": body.model_dump(), "rules": rules, "legs": [], "by_game": [], "games": [],
             "requested": body.legs, "found": 0, "short_by": body.legs, "excluded": {}, "key_players_out": [],
             "joint": None, "combined_quote": None, "combined_quote_label": UNAVAILABLE,
             "edition": edition_ref(v.latest) if v.latest else None,
@@ -769,6 +823,21 @@ def build_ticket(s, body: TicketBody) -> dict:
             key_out.setdefault(inj[pid].team_id, []).append(inj[pid].player_name)
     base["key_players_out"] = [{"team_abbr": v.teams[t].abbr if t in v.teams else None, "players": names}
                                for t, names in key_out.items()]
+    # D-053: expected margin per game (stored team-model projection; a game without one is not judged and is listed)
+    margins: dict[str, float | None] = {}
+    for gid in open_games:
+        pm = s.scalar(select(Prediction).where(Prediction.game_id == gid, Prediction.subject_type == "game",
+                                               Prediction.stat == "margin").order_by(Prediction.id.desc()).limit(1))
+        margins[gid] = None if pm is None or pm.mean is None else float(pm.mean)
+    lopsided = {gid for gid, m in margins.items() if body.max_expected_margin is not None and m is not None
+                and abs(m) >= body.max_expected_margin}
+    base["games"] = [{"game_id": gid, "game_label": v.game_label(g), "projected_margin_home": None if margins[gid] is None
+                      else round(margins[gid], 1), "skipped_as_lopsided": gid in lopsided} for gid, g in open_games.items()]
+    slip_n = player_slip_counts(s, set(open_games)) if body.max_slips_per_player is not None else {}
+    barred = set(body.exclude_player_ids)
+    pool = {x.subject_id: x.team_id for x in v.selections() if x.subject_type == "player" and x.game_id in open_games
+            and x.subject_id and x.classification in QUALIFIED}
+    returning = returning_players(s, d, pool) if body.skip_returning else set()
     excl: dict[str, int] = {}
 
     def drop(why: str):
@@ -794,6 +863,16 @@ def build_ticket(s, body: TicketBody) -> dict:
             drop("no validated model estimate")
         elif cls not in QUALIFIED:
             drop(f"not approved by the risk officer ({cls.replace('_', ' ')})")
+        elif body.sides == "over" and x.side != "over":
+            drop("not an over")
+        elif x.game_id in lopsided:
+            drop("game projected to be lopsided")
+        elif x.subject_id in barred:
+            drop("player excluded in the request")
+        elif body.max_slips_per_player is not None and slip_n.get(x.subject_id, 0) >= body.max_slips_per_player:
+            drop("player already on the day's slips")
+        elif x.subject_id in returning:
+            drop("player back from an absence")
         elif avail.held(x.team_id):
             drop("team's injury report not submitted or not readable")
         elif x.prob < body.min_prob:
@@ -850,6 +929,7 @@ def build_ticket(s, body: TicketBody) -> dict:
                      "prob_high": x.prob_high, "breakeven": x.breakeven, "projection": x.projection,
                      "classification": x.classification, "usage_l10": ctx.get("usage_l10"), "proj_min": ctx.get("proj_min"),
                      "main_line": bool((x.evidence or {}).get("main_line")),
+                     "on_slips_today": slip_n.get(x.subject_id, 0),
                      "note": f"Teammate recently ruled out: {', '.join(helped)}" if helped else None})
     by_game = [{"game_id": gid, "game_label": v.game_label(open_games[gid]), "tipoff_utc": open_games[gid].tipoff_utc,
                 "legs": [leg["leg"] for leg in legs if leg["game_id"] == gid]} for gid in order
@@ -867,7 +947,7 @@ def build_ticket(s, body: TicketBody) -> dict:
     reason = None
     if len(chosen) < body.legs:
         reason = (f"Only {len(chosen)} of {body.legs} legs meet every rule. Lower the minimum chance, allow more legs "
-                  "per game, or relax the usage or minutes rule." if chosen else
+                  "per game, or relax the usage, minutes, margin or overs-only rule." if chosen else
                   "No approved leg meets every rule. See what was excluded and why.")
     return {**base, "available": bool(chosen), "reason": reason, "legs": legs, "by_game": by_game, "found": len(chosen),
             "short_by": body.legs - len(chosen), "joint": joint}

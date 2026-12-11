@@ -1,5 +1,20 @@
 # Changelog
 
+## Ticket builder: four owner defaults (D-053). 2026-12-11
+On by default, each changeable per request, in `POST /parlay/ticket/build` and JARVIS `build_research_ticket`:
+* **Overs only** (`sides`, default `over`).
+* **No lopsided games**: a game whose stored team-model margin is 10 points or more either way is skipped
+  (`max_expected_margin`). The response lists every open game with its projected margin and whether it was skipped; a
+  game without a stored projection is not judged.
+* **Per-player cap**: a player already on two of the day's saved research slips or logged owner slips is skipped
+  (`max_slips_per_player`); `exclude_player_ids` leaves named players out. Each leg carries `on_slips_today`.
+* **Back from an absence**: a player who appeared in fewer than 3 of his team's last 5 completed games is skipped
+  (`skip_returning`).
+* On the 2026-12-10 slate (development copy, 13 legs asked at 70%): 6 legs returned; 519 unders, 92 lines of returning
+  players and 41 lines in two games projected at 11 and 15 points were excluded. The model projected CLE @ MIA at 2
+  points; it ended at 50, so this rule would not have caught that game.
+* Tests: `tests/test_ticket_builder.py` (11). Backend suite 290 passed.
+
 ## Ticket builder gate (audit B1, D-052 (1)). 2026-12-11
 The ticket builder offered records the risk officer had not approved, and its value ranking put "implausible
 difference vs market" records first.

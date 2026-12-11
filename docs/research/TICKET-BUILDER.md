@@ -19,6 +19,11 @@ evaluated that exact line and source; FanDuel lines appear after "Fetch FanDuel"
 | `prefer` | value | `value`: largest (estimate - break-even) first, legs below break-even last; `chance`: highest estimate first |
 | `min_usage` | 20 | last-10 usage %, needs 5+ measured games; `null` switches the rule off |
 | `min_minutes` | 25 | projected minutes; `null` switches the rule off |
+| `sides` | over | `over`: overs only; `any`: unders too (D-053) |
+| `max_expected_margin` | 10 | skip a game the stored team-model margin projects at this many points or more either way; `null` off (D-053) |
+| `max_slips_per_player` | 2 | skip a player already on this many of the day's saved research slips or logged owner slips; `null` off (D-053) |
+| `skip_returning` | true | skip a player who appeared in fewer than 3 of his team's last 5 completed games (D-053) |
+| `exclude_player_ids` | [] | players to leave out, e.g. those used on another ticket just built |
 
 ## Rules that cannot be switched off
 * **Approved by the risk officer** (D-052 (1), audit B1): classification `standard` or `high_confidence` in the latest
@@ -37,7 +42,7 @@ evaluated that exact line and source; FanDuel lines appear after "Fetch FanDuel"
 
 ## Response
 `legs` (line, source, price, stored model estimate and interval, classification, usage, projected minutes, note),
-`by_game`, `excluded` (reason -> count), `key_players_out`, `injury_report`, `joint`, `reason` when short or empty.
+`by_game`, `games` (each open game with its projected home margin and whether it was skipped), `excluded` (reason -> count), `key_players_out`, `injury_report`, `joint`, `reason` when short or empty.
 * `joint`: from the simulation engine (`builder_evaluate`) for 2 to 6 approved legs only; longer tickets say so. Leg estimates
   are never multiplied here.
 * `combined_quote` is always null, label `UNAVAILABLE`: books price same-game legs together.
@@ -47,6 +52,6 @@ evaluated that exact line and source; FanDuel lines appear after "Fetch FanDuel"
 ## Evidence so far (hand-built tickets, 2026-12-05 to 12-10; final box scores; small sample)
 3-4 legs at 80-90% per leg: 11 of 17 tickets. Five or more legs: 1 of 17.
 2026-12-10: one player (da Silva, lines the model put at 85-95%) was on eight tickets and finished far under every
-line; a 50-point loss cut two Cleveland players' minutes. Not encoded yet (owner has not decided): a cap on how many
-tickets one player may appear on; skipping players in games with a large expected margin; overs only; excluding
-players returning from a long absence.
+line; a 50-point loss cut two Cleveland players' minutes. Since 2026-12-11 (D-053) the builder defaults to overs only, skips games projected at 10 points or more, caps a
+player at two of the day's slips and skips players back from an absence. The margin rule depends on the team model:
+it projected CLE @ MIA at 2 points.

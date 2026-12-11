@@ -589,6 +589,11 @@ class BuildTicketArg(Args):
     prefer: Literal["value", "chance"] = Field("value", description="value: largest gap between model estimate and the price's break-even first; chance: highest model estimate first.")
     min_usage: float | None = Field(20, ge=0, le=45, description="Minimum last-10 usage %, or null to switch the rule off.")
     min_minutes: float | None = Field(25, ge=0, le=42, description="Minimum projected minutes, or null to switch the rule off.")
+    sides: Literal["over", "any"] = Field("over", description="over: overs only (default); any: unders too.")
+    max_expected_margin: float | None = Field(10, ge=3, le=30, description="Skip games the team model projects to be decided by this many points or more; null to switch off.")
+    max_slips_per_player: int | None = Field(2, ge=1, le=10, description="Skip a player already on this many of the day's saved or logged slips; null to switch off.")
+    skip_returning: bool = Field(True, description="Skip players who appeared in fewer than 3 of their team's last 5 games.")
+    exclude_player_ids: list[int] = Field(default_factory=list, max_length=80, description="Players to leave out, e.g. those already used on another ticket in this conversation.")
 
 
 def t_build_ticket(a: BuildTicketArg, ctx):

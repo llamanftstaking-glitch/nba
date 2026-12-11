@@ -44,8 +44,11 @@ invalidated by `key`, and `evaluate_slip` gives a joint only when every leg is a
 "not approved by the risk officer (…)" and "team's injury report not submitted or not readable". No `watchlist`
 opt-in exists: most 90%+ lines are `watchlist`, so "six legs at 90%" usually returns one or two; the panel should say
 why (the `excluded` counts) rather than look broken. Rules and evidence: `docs/research/TICKET-BUILDER.md`.
-Open for the owner (not decided, not built): a per-player cap across a day's tickets, skipping games with a large
-expected margin, overs only, excluding players back from a long absence.
+Since then (D-053, owner "Yes add"): four defaults in `build_ticket`, each a request field: `sides` (over),
+`max_expected_margin` (10), `max_slips_per_player` (2, counted from saved research slips and logged owner slips for
+the day's games), `skip_returning` (true), plus `exclude_player_ids`. The response has `games` (projected margin,
+skipped or not) and each leg `on_slips_today`. The panel should offer these five and, when building several tickets
+in a row without saving, pass the players already used as `exclude_player_ids`.
 
 ## 2. Things to watch (found 2026-12-09)
 

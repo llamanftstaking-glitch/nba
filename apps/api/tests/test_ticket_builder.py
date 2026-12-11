@@ -103,7 +103,16 @@ def pregame(monkeypatch):
     monkeypatch.setattr(AP, "utcnow", lambda: NOON)
 
 
+OLD = dict(sides="any", max_expected_margin=None, max_slips_per_player=None, skip_returning=False)
+
+
 def build(**kw):
+    """The rules as they were before D-053 unless a test sets them; `build_default` uses the real defaults."""
+    with gdb.session_scope() as s:
+        return AP.build_ticket(s, AP.TicketBody(date=SLATE.isoformat(), **{**OLD, **kw}))
+
+
+def build_default(**kw):
     with gdb.session_scope() as s:
         return AP.build_ticket(s, AP.TicketBody(date=SLATE.isoformat(), **kw))
 
@@ -239,3 +248,56 @@ def test_slip_joint_estimate_needs_every_leg_approved(app, pregame):
     assert bad["joint_available"] is False and bad["joint_prob"] is None
     assert any("only when every leg is approved" in x for x in bad["joint_unavailable_reasons"])
     assert not any("only when every leg is approved" in x for x in ok["joint_unavailable_reasons"])
+
+
+RET = 990777  # a synthetic player who appeared in only 2 of his team's last 5 games
+
+
+def test_owner_rules_of_d053_are_on_by_default(app, pregame):
+    I, H, A = ST["ids"], ST["H"], ST["A"]
+    with gdb.session_scope() as s:
+        g3 = s.get(gdb.Game, "S3")
+        tid = g3.away_team_id
+        s.add(gdb.Player(id=RET, name="Fixture Returning", name_key="fixturereturning", team_id=tid))
+        last5 = list(s.scalars(select(gdb.Game).where(gdb.Game.status == "final", gdb.Game.game_date < SLATE,
+                                                      (gdb.Game.home_team_id == tid) | (gdb.Game.away_team_id == tid))
+                               .order_by(gdb.Game.game_date.desc(), gdb.Game.id.desc()).limit(5)))
+        for g in last5[:2]:
+            home = g.home_team_id == tid
+            s.add(gdb.PlayerBox(game_id=g.id, player_id=RET, team_id=tid, opp_team_id=g.away_team_id if home else g.home_team_id,
+                                game_date=g.game_date, season="2025-26", is_home=home, minutes=30.0, pts=20, reb=5, ast=4, fg3m=2,
+                                stl=1, blk=0, tov=2, fga=15, fta=4, provider="synthetic"))
+        eid = s.scalar(select(func.max(gdb.Edition.id)))
+        ST["ids"]["s3_returning"] = _sel(s, eid, "S3", "player_pts", RET, tid, "over", 9.5, 0.95, 0.70)
+        s.add(gdb.Prediction(game_id="S2", game_date=SLATE, subject_type="game", subject_id=None, stat="margin",
+                             model_version_id=ST["mv"], mean=-14.0, dist={"family": "normal", "mu": -14.0, "sd": 12.0},
+                             p10=-29, p50=-14, p90=1, features={}, data_cutoff=gdb.utcnow(), edition_key="tb"))
+        for _ in range(2):      # the S0 home star is already on two logged slips for this game
+            s.add(gdb.OwnerSlip(created_by="owner@test.local", kind="props", game_date=SLATE,
+                                legs=[{"label": "x", "player_id": H[0][0], "game_id": "S0", "market": "player_pts",
+                                       "side": "over", "line": 9.5}]))
+    from gizer import api as A_
+    A_._SEL_CACHE.clear()       # selections of an edition are immutable in production; this test added one afterwards
+    r = build_default(legs=15, max_per_game=6, min_prob=0.8)
+    got = {leg["selection_id"] for leg in r["legs"]}
+    ex = r["excluded"]
+    assert all(leg["side"] == "over" for leg in r["legs"]) and ex.get("not an over", 0) >= 2            # overs only
+    assert not any(leg["game_id"] == "S2" for leg in r["legs"]) and ex.get("game projected to be lopsided", 0) >= 1
+    assert next(g for g in r["games"] if g["game_id"] == "S2") == {"game_id": "S2", "game_label": r["games"][2]["game_label"],
+                                                                   "projected_margin_home": -14.0, "skipped_as_lopsided": True}
+    assert I["s0_best"] not in got and I["s0_same_player"] not in got and ex.get("player already on the day's slips", 0) >= 1
+    assert I["s3_returning"] not in got and ex.get("player back from an absence", 0) == 1
+    assert I["s1_over"] in got and I["s3_leg"] in got                                                   # ordinary legs remain
+    for needle in ("Overs only", "decided by 10 points or more", "saved or logged slips", "fewer than 3 of his team's last 5"):
+        assert any(needle in x for x in r["rules"]), needle
+    # each rule can be changed per request, and nothing else moves
+    assert I["s1_under_reb"] in {leg["selection_id"] for leg in build_default(legs=15, max_per_game=6, sides="any")["legs"]}
+    assert any(leg["game_id"] == "S2" for leg in build_default(legs=15, max_per_game=6, max_expected_margin=None)["legs"])
+    assert any(leg["game_id"] == "S2" for leg in build_default(legs=15, max_per_game=6, max_expected_margin=20)["legs"])
+    assert I["s0_best"] in {leg["selection_id"] for leg in build_default(legs=15, max_per_game=6, max_slips_per_player=3)["legs"]}
+    assert I["s3_returning"] in {leg["selection_id"] for leg in build_default(legs=15, max_per_game=6, skip_returning=False)["legs"]}
+    r = build_default(legs=15, max_per_game=6, exclude_player_ids=[A[3][0]])
+    assert I["s3_leg"] not in {leg["selection_id"] for leg in r["legs"]} and r["excluded"].get("player excluded in the request") == 1
+    c = login(app, "viewer@test.local", "viewer password 123")
+    for bad in ({"sides": "under"}, {"max_expected_margin": 1}, {"max_slips_per_player": 0}, {"exclude_player_ids": list(range(1, 90))}):
+        assert c.post("/api/v1/parlay/ticket/build", json=bad).status_code == 422, bad
