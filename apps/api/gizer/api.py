@@ -56,6 +56,8 @@ async def _mw(request: Request, call_next):
         resp = JSONResponse({"error": {"code": "rate_limited", "message": "Too many requests."}}, status_code=429)
     else:
         t0 = _time.monotonic()
+        if request.url.path.startswith("/api/v1/") and "/health" not in request.url.path:
+            _WARM["used_at"] = t0     # somebody is using the site: the warmer only works while this is recent
         resp = await call_next(request)
         took = _time.monotonic() - t0
         if took >= SLOW_REQUEST_S and not request.url.path.endswith("/stream"):
@@ -129,7 +131,7 @@ _STAMP_CACHE: dict[tuple, tuple] = {}   # key -> (built at, data stamp, value)
 # rows exist; the background warmer rebuilds it about once a minute, so what a page shows is at most about two
 # minutes behind the database, and every price and score on it carries its own observation time. 0 elsewhere (tests
 # and development read their own writes at once).
-CACHE_FLOOR_S = 120.0 if cfg.env == "production" else 0.0
+CACHE_FLOOR_S = 240.0 if cfg.env == "production" else 0.0
 _REBUILD = __import__("threading").local()   # the warmer sets .force in its own thread to rebuild despite the floor
 
 
@@ -1399,34 +1401,57 @@ def warm_read_caches() -> bool:
     a game day is every few minutes; without this the next person to open a page paid for the rebuild."""
     from . import api_v3 as v3
     import time
+    now = time.monotonic()
+    # Only while somebody is using the site. A rebuild costs several hundred megabytes for a few seconds on a server
+    # with 4 GB shared with other systems; doing it all day for nobody got an API process stopped for memory on
+    # 2026-12-10. After a quiet spell the first page load builds what it needs, as it always did.
+    if now - _WARM.get("used_at", -1e9) > WARM_WHILE_USED_S:
+        return False
+    # At most one rebuild per gap, however fast rows arrive.
+    if now - _WARM.get("at", -1e9) < WARM_MIN_GAP_S:
+        return False
     with session_scope() as s:
         stamp = data_stamp(s)
         if _WARM.get("stamp") == stamp:
             return False
-        # At most one rebuild a minute, however fast rows arrive: the rebuild is the expensive part, and running it
-        # back to back would take the processor from the page loads it exists to speed up.
-        if time.monotonic() - _WARM.get("at", -1e9) < WARM_MIN_GAP_S:
+        # One API process at a time: two rebuilding together doubled the peak. The other process tries again later.
+        if not s.execute(text("select pg_try_advisory_xact_lock(:k)"), {"k": WARM_LOCK_KEY}).scalar():
             return False
-        _WARM["at"] = time.monotonic()
+        _WARM["at"] = now
         _REBUILD.force = True
         try:
             v = View(s, ingestion.today_et())
             v.selections()
             v3.prop_rows(s, v)
-            # the two slate screens and the paper results, through the same functions the routes use
-            for build in (lambda: command_center(None), lambda: games_list(None), lambda: results(limit=50, offset=0)):
+            # the two slate screens, through the same functions the routes use. The paper results report is not
+            # warmed: it reads the whole ledger and is already kept while the ledger is unchanged.
+            for build in (lambda: command_center(None), lambda: games_list(None)):
                 try:
                     build()
-                except Exception:   # one screen failing to warm must not stop the others
+                except Exception:   # one screen failing to warm must not stop the other
                     pass
         finally:
             _REBUILD.force = False
         _WARM["stamp"] = stamp
+    _release_memory()
     return True
 
 
+def _release_memory() -> None:
+    """Hand freed memory back to the operating system after a rebuild (the allocator otherwise keeps the peak)."""
+    import gc
+    gc.collect()
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:   # not glibc: nothing to do
+        pass
+
+
 _WARM: dict = {}
-WARM_MIN_GAP_S = 60.0 if cfg.env == "production" else 0.0
+WARM_MIN_GAP_S = 120.0 if cfg.env == "production" else 0.0
+WARM_WHILE_USED_S = 600.0     # keep warming for ten minutes after the last request from a signed-in page
+WARM_LOCK_KEY = 0x47495A4552   # "GIZER": advisory lock shared by the API processes
 
 
 def _warm_loop(interval: float = 30.0) -> None:

@@ -1,5 +1,16 @@
 # Changelog
 
+## Read-cache warmer: memory. NOT released
+Found on production on 2026-12-10 after the page-load releases: Server M has 3.8 GB of memory and its swap was full;
+the API container (limit 1.46 GB, two processes) swung between 0.6 and 1.2 GB as both processes rebuilt their caches
+every minute, and at 18:56 ET one API process was stopped by the memory limit and restarted by its parent.
+* The warmer works only while the site is in use (a request from a signed-in page in the last ten minutes).
+* One API process rebuilds at a time (a database advisory lock); the gap between rebuilds is 120 s (was 60) and a
+  built result is served for up to 240 s (was 120) when newer rows exist. A person's own write still refreshes at once.
+* The paper results report is no longer warmed (it reads the whole ledger and is already kept while it is unchanged).
+* After a rebuild the process returns freed memory to the operating system.
+* Backend suite 287 passed. NOT VERIFIED on production.
+
 ## Shared forbidden-vocabulary list (audit B18) and a slow-request log. NOT released
 * `gizer/vocabulary.py`: one list and one whole-word check for research summaries, scanner reasons, JARVIS briefings
   and knowledge records. "lock", "locks" and "locked" are now caught in research and briefing text (they were only

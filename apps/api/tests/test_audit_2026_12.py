@@ -90,10 +90,11 @@ def test_read_cache_warmer_builds_once_per_data_state(monkeypatch):
     from gizer import api, api_v3
     calls = []
     stamp = {"v": (1,)}
+    lock = {"free": True}
 
     class Scope:
         def __enter__(self):
-            return object()
+            return NS(execute=lambda *a, **k: NS(scalar=lambda: lock["free"]))
 
         def __exit__(self, *a):
             return False
@@ -103,10 +104,19 @@ def test_read_cache_warmer_builds_once_per_data_state(monkeypatch):
     monkeypatch.setattr(api, "View", lambda s, d: NS(selections=lambda: calls.append("sel")))
     monkeypatch.setattr(api_v3, "prop_rows", lambda s, v: calls.append("props"))
     api._WARM.clear()
+    assert api.warm_read_caches() is False and calls == []                       # nobody is using the site: no work
+    import time
+    api._WARM["used_at"] = time.monotonic()
     assert api.warm_read_caches() is True and calls == ["sel", "props"]
     assert api.warm_read_caches() is False and calls == ["sel", "props"]          # nothing changed: nothing rebuilt
     stamp["v"] = (2,)
+    lock["free"] = False
+    assert api.warm_read_caches() is False and len(calls) == 2                   # the other API process is rebuilding
+    lock["free"] = True
     assert api.warm_read_caches() is True and len(calls) == 4
+    api._WARM["used_at"] = time.monotonic() - api.WARM_WHILE_USED_S - 1
+    stamp["v"] = (3,)
+    assert api.warm_read_caches() is False and len(calls) == 4                   # quiet for ten minutes: stops
 
 
 def test_read_cache_floor_serves_a_built_result_until_the_floor_a_write_or_the_warmer(monkeypatch):
@@ -114,7 +124,7 @@ def test_read_cache_floor_serves_a_built_result_until_the_floor_a_write_or_the_w
     floor in production. A person's own write (the marker, last element of the stamp) and the warmer still rebuild."""
     from gizer import api
     cache = {}
-    monkeypatch.setattr(api, "CACHE_FLOOR_S", 120.0)
+    monkeypatch.setattr(api, "CACHE_FLOOR_S", 240.0)
     api.cache_put(cache, ("k",), (1, "m1"), "v1", 4)
     assert api.cache_get(cache, ("k",), (1, "m1"))[2] == "v1"              # same data
     assert api.cache_get(cache, ("k",), (2, "m1"))[2] == "v1"              # newer price rows, inside the floor
