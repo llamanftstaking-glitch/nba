@@ -168,3 +168,9 @@ credits used this month in total) and an update edition was published after it; 
 NOT VERIFIED: signed-in pages in a browser on production (images under the new page policy), a physical phone, the
 ticket builder gate (B1, cloud session, not in this release).
 
+
+## 2026-12-11: ticket builder gate (audit B1)
+IMPLEMENTED, TESTED (backend 289 passed; checked on the 2026-12-10 slate in a development copy): the ticket builder
+and the slip's joint estimate use risk-approved records only (D-052 (1)); availability through `Availability`
+(D-050). This closes the last "fix first" item of `docs/operations/AUDIT-2026-12-09.md`. The "Build ticket" panel, the
+results page and the builder options can now be built on it (Mac session). NOT VERIFIED on production data.

@@ -35,7 +35,17 @@ What B1 should know:
 * Waiting on B1 before they are built: the "Build ticket" panel, the results (receipt) page for built tickets, the
   builder options (overs only, one leg per game, long-absence exclusion) and the per-leg nearby-lines view. They all
   sit on `build_ticket`.
-* Not done from the audit: B18, F14, F15 (owner decision), S5 to S14, O3 to O5, O8, and the Kalshi half of B5.
+* Not done from the audit: F14, F15 (owner decision), S5 to S14, O3 to O5, O8, and the Kalshi half of B5.
+
+## 1b. Cloud session, 2026-12-11: B1 done
+`build_ticket` offers only `standard` / `high_confidence` records, reads availability through
+`ingestion.Availability(s, date)` (a held team is excluded; an unknown status counts as listed), keeps a record
+invalidated by `key`, and `evaluate_slip` gives a joint only when every leg is approved. Excluded reasons are now
+"not approved by the risk officer (…)" and "team's injury report not submitted or not readable". No `watchlist`
+opt-in exists: most 90%+ lines are `watchlist`, so "six legs at 90%" usually returns one or two; the panel should say
+why (the `excluded` counts) rather than look broken. Rules and evidence: `docs/research/TICKET-BUILDER.md`.
+Open for the owner (not decided, not built): a per-player cap across a day's tickets, skipping games with a large
+expected margin, overs only, excluding players back from a long absence.
 
 ## 2. Things to watch (found 2026-12-09)
 

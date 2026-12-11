@@ -25,12 +25,12 @@ def login(app, email="owner@test.local", pw="correct horse battery"):
 
 
 def _sel(s, eid, gid, market, pid, tid, side, line, prob, be, *, book="Kalshi", price=-200, usage=25.0, mins=30.0,
-         cls="standard", mv=None):
+         cls="standard", mv=None, reasons=None):
     x = gdb.Selection(edition_id=eid, game_id=gid, game_date=SLATE, key=f"{gid}:{market}:{pid}:{side}:{book}:{line}"[:80],
                       market=market, subject_type="player", subject_id=pid, subject_name=f"P{pid}", team_id=tid, side=side,
                       line=line, price_american=price, book=book, model_version_id=mv or ST["mv"], projection=10.0, prob=prob,
                       prob_low=prob - 0.04, prob_high=min(0.99, prob + 0.03), breakeven=be, edge=prob - be, sample_size=40,
-                      evidence_score=85, classification=cls, rejection_reasons=[],
+                      evidence_score=85, classification=cls, rejection_reasons=reasons or [],
                       evidence={"main_line": True, "market_label": f"P{pid} {side} {line}", "game_label": gid,
                                 "origin": "provider", "components": [], "supporting": [], "opposing": [],
                                 "context": {"usage_l10": usage, "usage_n": 10, "proj_min": mins}})
@@ -78,10 +78,21 @@ def app(db):
             "s2_fd": _sel(s, eid, "S2", "player_pts", H[2][0], G[2].home_team_id, "over", 10.5, 0.80, 0.72, book="FanDuel"),
             "s2_kalshi": _sel(s, eid, "S2", "player_pts", H[2][0], G[2].home_team_id, "over", 8.5, 0.88, 0.78),
             "s3_leg": _sel(s, eid, "S3", "player_ra", A[3][0], G[3].away_team_id, "over", 5.5, 0.85, 0.75),
+            # audit B1: none of these may ever be offered, whatever the ranking says
+            "s3_implausible": _sel(s, eid, "S3", "player_pts", A[3][1], G[3].away_team_id, "over", 24.5, 0.86, 0.45,
+                                   price=124, cls="rejected",
+                                   reasons=["Implausible difference vs market (+41.0%); treated as model or data error."]),
+            "s3_watchlist": _sel(s, eid, "S3", "player_pts", A[3][2], G[3].away_team_id, "over", 4.5, 0.93, 0.88,
+                                 price=-700, cls="watchlist"),
+            "s3_not_submitted": _sel(s, eid, "S3", "player_pts", H[3][0], G[3].home_team_id, "over", 9.5, 0.90, 0.70),
+            "s3_invalidated": _sel(s, eid, "S3", "player_ast", A[3][3], G[3].away_team_id, "over", 1.5, 0.91, 0.70),
         }
+        s.add(gdb.ResearchEvent(kind="invalidated", actor="test", game_date=SLATE, ref_type="selection",
+                                ref_id=str(ids["s3_invalidated"]), detail={"reason": "synthetic availability change"}))
         s.add(gdb.ProviderCall(provider="espn", endpoint="/x", status=200, ok=True, duration_ms=1, called_at=gdb.utcnow()))
     add_injuries([(A[0][1], "Synthetic Day-To-Day", G[0].away_team_id, "Day-To-Day"),
-                  (H[1][0], "Synthetic Out", G[1].home_team_id, "Out")])
+                  (H[1][0], "Synthetic Out", G[1].home_team_id, "Out"),
+                  (None, "Synthetic Team (injury report not yet submitted)", G[3].home_team_id, "Not Yet Submitted")])
     ST.update(ids=ids, H=H, A=A)
     from gizer.api import app as a_
     return a_
@@ -105,7 +116,9 @@ def test_rules_are_applied_and_reported(app, pregame):
     assert r["available"] and r["found"] == 6 and r["short_by"] == 2 and "Only 6 of 8" in r["reason"]
     ex = r["excluded"]
     for why in ("thin leg (1+ steals or 1+ threes)", "usage below the minimum or not measured",
-                "projected minutes below the minimum", "player on the injury report", "held back by the risk officer (stale)",
+                "projected minutes below the minimum", "player on the injury report", "not approved by the risk officer (stale)",
+                "not approved by the risk officer (rejected)", "not approved by the risk officer (watchlist)",
+                "not approved by the risk officer (invalidated)", "team's injury report not submitted or not readable",
                 "no validated model estimate", "priced beyond -1000", "model estimate below the minimum",
                 "under on a player whose key teammate was ruled out recently"):
         assert ex.get(why, 0) >= 1, why
@@ -200,3 +213,29 @@ def test_fetch_all_owner_only_and_refuses_without_key_or_credits(app, pregame, m
     with gdb.session_scope() as s:
         j = s.execute(text("select name, args from jobs order by id desc limit 1")).one()
         assert j[0] == "edition" and j[1]["kind"] == "update" and j[1]["date"] == SLATE.isoformat()
+
+
+def test_only_risk_approved_records_are_ever_offered(app, pregame):
+    """Audit B1 / D-052 (1): whatever the options, a leg is a record the risk officer approved, on a team whose
+    injury report is known. The value ranking would otherwise put the 'implausible difference' record first."""
+    I = ST["ids"]
+    never = {I["s3_implausible"], I["s3_watchlist"], I["s3_not_submitted"], I["s3_invalidated"], I["s0_stale"], I["s0_candidate"]}
+    for kw in (dict(prefer="value"), dict(prefer="chance"), dict(min_prob=0.5), dict(min_usage=None, min_minutes=None),
+               dict(stats=["pts"]), dict(book="Kalshi")):
+        r = build(**{"legs": 15, "max_per_game": 6, **kw})
+        got = {leg["selection_id"] for leg in r["legs"]}
+        assert not (got & never), (kw, got & never)
+        assert all(leg["classification"] in ("standard", "high_confidence") for leg in r["legs"])
+    r = build(legs=4, min_prob=0.8, prefer="value")
+    assert next(leg for leg in r["legs"] if leg["game_id"] == "S3")["selection_id"] == I["s3_leg"]
+    assert any("Approved by the risk officer" in x for x in r["rules"])
+
+
+def test_slip_joint_estimate_needs_every_leg_approved(app, pregame):
+    I = ST["ids"]
+    with gdb.session_scope() as s:
+        ok = AP.evaluate_slip(s, AP.SlipBody(legs=[{"selection_id": I["s0_best"]}, {"selection_id": I["s3_leg"]}]))
+        bad = AP.evaluate_slip(s, AP.SlipBody(legs=[{"selection_id": I["s0_best"]}, {"selection_id": I["s3_implausible"]}]))
+    assert bad["joint_available"] is False and bad["joint_prob"] is None
+    assert any("only when every leg is approved" in x for x in bad["joint_unavailable_reasons"])
+    assert not any("only when every leg is approved" in x for x in ok["joint_unavailable_reasons"])

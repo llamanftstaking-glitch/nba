@@ -1,5 +1,22 @@
 # Changelog
 
+## Ticket builder gate (audit B1, D-052 (1)). 2026-12-11
+The ticket builder offered records the risk officer had not approved, and its value ranking put "implausible
+difference vs market" records first.
+* A ticket leg is now a record classified `standard` or `high_confidence` in the latest edition. `rejected`,
+  `watchlist`, `stale`, `insufficient_evidence` and `invalidated` records are counted under `excluded` ("not approved
+  by the risk officer (…)") and never offered, whatever the options. There is no opt-in for `watchlist`.
+* Availability is read through `ingestion.Availability` for the game's date (D-050): a team whose injury report is
+  not submitted or has an unreadable line is excluded; a player whose status is unknown is treated like a listed one.
+  The two older lookups in `api_parlay.py` (game markets, player research) read the same way.
+* An invalidated record stays invalidated by its `key` across editions.
+* `evaluate_slip` (and so the slip, and JARVIS `evaluate_research_slip`) gives a joint estimate only when every leg
+  is approved; otherwise it says which leg is not.
+* Effect on the 2026-12-10 slate (development copy): 8,116 rejected and 1,685 watchlist lines excluded. A request for
+  six legs at 90% or more returns two: most 90% lines are `watchlist` (the 15–85% price band of RISK-POLICY), including
+  the da Silva 10+ PRA line at 95% that finished at 6.
+* Tests: `tests/test_ticket_builder.py` (10; two new). Backend suite 289 passed.
+
 ## Read-cache warmer: memory. NOT released
 Found on production on 2026-12-10 after the page-load releases: Server M has 3.8 GB of memory and its swap was full;
 the API container (limit 1.46 GB, two processes) swung between 0.6 and 1.2 GB as both processes rebuilt their caches

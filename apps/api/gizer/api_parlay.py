@@ -8,8 +8,8 @@ Rules kept here, not only in documentation:
   never multiplied into one.
 * DraftKings lines without a side label are shown as unlabelled pairs, never as over/under.
 * Observations are polled by our server; nothing here is real-time.
-* The ticket builder (0.11.0, D-046) only selects among evaluated selections by the owner's written rules; it computes
-  no probability, writes nothing and abstains when the injury report is stale.
+* The ticket builder (0.11.0, D-046) only selects among selections the risk officer approved (D-052, audit B1) by the
+  owner's written rules; it computes no probability, writes nothing and abstains when the injury report is stale.
 """
 from __future__ import annotations
 
@@ -218,7 +218,7 @@ def game_markets_data(s, game_id: str, category: str = "popular") -> dict:
     pids = {pid for pid, _ in grouped}
     players = {p.id: p for p in s.scalars(select(Player).where(Player.id.in_(pids)))} if pids else {}
     lus = lineup_status_map(s, [g.id])
-    inj = {i.player_id: i for i in ingestion.latest_injuries(s) if i.player_id}
+    inj = ingestion.Availability(s, g.game_date).by_player      # the report lines for this game's date
     wanted = CAT[category][2]
     for (pid, st), books in grouped.items():
         if st not in wanted:
@@ -356,7 +356,7 @@ def parlay_player_research(player_id: int, stat: str | None = None):
                         "model": mm.get("model"), "uncertainty": mm.get("uncertainty")}
             except Exception:
                 minutes = None
-        inj = next((i for i in ingestion.latest_injuries(s) if i.player_id == player_id), None)
+        inj = ingestion.Availability(s, g.game_date if g is not None else None).by_player.get(player_id)
         lineup = None
         model = None
         sels_out = []
@@ -521,6 +521,9 @@ def evaluate_slip(s, body: SlipBody) -> dict:
                 reasons.append(f"Leg {i} has no model probability.")
             elif mv is None or mv.status != "production":
                 reasons.append(f"Leg {i}'s model is not a validated production model.")
+            elif x.classification not in QUALIFIED:
+                reasons.append(f"Leg {i} is classified {x.classification.replace('_', ' ')} by the risk officer; a joint "
+                               "estimate is given only when every leg is approved.")
             sels.append(x)
         else:
             reasons.append(f"Leg {i}: {why}")
@@ -687,8 +690,9 @@ USAGE_GAIN_STATS = ("pts", "fg3m", "pra", "pr", "pa")   # unders on these are sk
 TICKET_MIN_PRICE = -1000        # a leg priced beyond this adds almost nothing and many books will not take it
 KEY_PLAYER_MINUTES = 25.0       # an absent player who averaged this many minutes (last 10) changes teammates' roles
 KEY_PLAYER_RECENT_DAYS = 10     # ...and whose last appearance was within this many days
-HELD_BACK = ("stale", "insufficient_evidence", "invalidated")
-SIT_OUT = ("out", "doubtful", "questionable", "game_time_decision")
+# Owner decision D-052 (1), audit B1: a ticket leg must be a record the risk officer approved (QUALIFIED). Everything
+# else (rejected, watchlist, stale, insufficient evidence, invalidated) is counted under `excluded`, never offered.
+SIT_OUT = ("out", "doubtful", "questionable", "game_time_decision", "unknown")
 
 
 class TicketBody(BaseModel):
@@ -720,9 +724,11 @@ def build_ticket(s, body: TicketBody) -> dict:
     v = View(s, d)
     now = utcnow()
     stats = tuple(body.stats or TICKET_STATS)
-    rules = [f"Model estimate of at least {body.min_prob:.0%} for the exact line and book shown (latest edition)",
+    rules = ["Approved by the risk officer in the latest edition (standard or high confidence)",
+             f"Model estimate of at least {body.min_prob:.0%} for the exact line and book shown",
              "One leg per player", f"At most {body.max_per_game} per game", "Only games that have not started",
-             "No player listed out, doubtful, questionable or day-to-day",
+             "No player listed out, doubtful, questionable or day-to-day, and no team whose injury report is "
+             "not submitted or not readable",
              "No over on 1+ steals or 1+ threes (thin legs)",
              f"No leg priced beyond {TICKET_MIN_PRICE}",
              "No under on points, threes or points combinations for a player whose key teammate was ruled out recently"]
@@ -747,7 +753,8 @@ def build_ticket(s, body: TicketBody) -> dict:
     open_games = {g.id: g for g in v.games if g.status == "scheduled" and (g.tipoff_utc is None or g.tipoff_utc > now)}
     if not open_games:
         return {**base, "available": False, "reason": "Every game on this date has started or finished."}
-    inj = {i.player_id: i for i in ingestion.latest_injuries(s) if i.player_id}
+    avail = ingestion.Availability(s, d)                # the report lines that apply to games on this date
+    inj = avail.by_player
     team_ids = {t for g in open_games.values() for t in (g.home_team_id, g.away_team_id)}
     out_ids = [pid for pid, i in inj.items() if ingestion.availability_class(i.status) == "out" and i.team_id in team_ids]
     key_out: dict[int, list[str]] = {}
@@ -767,6 +774,11 @@ def build_ticket(s, body: TicketBody) -> dict:
     def drop(why: str):
         excl[why] = excl.get(why, 0) + 1
 
+    # An invalidation names the selection id of the edition it happened in; the same record (same key) in a later
+    # edition stays invalidated here even if that edition's row was written before the event.
+    inv_keys = {x.key for x in v.selections() if x.id in v.inv_sel}
+    if v.inv_sel:
+        inv_keys |= set(s.scalars(select(Selection.key).where(Selection.id.in_(list(v.inv_sel)))))
     cands, book_seen = [], False
     for x in v.selections():
         if x.subject_type != "player" or x.game_id not in open_games or x.market.removeprefix("player_") not in stats:
@@ -774,21 +786,23 @@ def build_ticket(s, body: TicketBody) -> dict:
         if body.book != "any" and x.book != body.book:
             continue
         book_seen = True
-        cls = "invalidated" if x.id in v.inv_sel else x.classification
+        cls = "invalidated" if (x.id in v.inv_sel or x.key in inv_keys) else x.classification
         m = v.models.get(x.model_version_id)
         ctx = (x.evidence or {}).get("context") or {}
         stat = x.market.removeprefix("player_")
         if x.prob is None or m is None or m.status != "production":
             drop("no validated model estimate")
-        elif cls in HELD_BACK:
-            drop(f"held back by the risk officer ({cls.replace('_', ' ')})")
+        elif cls not in QUALIFIED:
+            drop(f"not approved by the risk officer ({cls.replace('_', ' ')})")
+        elif avail.held(x.team_id):
+            drop("team's injury report not submitted or not readable")
         elif x.prob < body.min_prob:
             drop("model estimate below the minimum")
         elif is_thin_leg(x):
             drop("thin leg (1+ steals or 1+ threes)")
         elif x.price_american is None or x.price_american < TICKET_MIN_PRICE:
             drop(f"priced beyond {TICKET_MIN_PRICE}")
-        elif x.subject_id in inj and ingestion.availability_class(inj[x.subject_id].status) in SIT_OUT:
+        elif avail.status(x.subject_id, x.team_id)["class"] in SIT_OUT:
             drop("player on the injury report")
         elif x.side == "under" and stat in USAGE_GAIN_STATS and key_out.get(x.team_id):
             drop("under on a player whose key teammate was ruled out recently")
@@ -843,7 +857,7 @@ def build_ticket(s, body: TicketBody) -> dict:
     joint = None
     if 2 <= len(chosen) <= 6:
         ev = builder_evaluate(BuilderBody(selection_ids=[x.id for x in chosen]))
-        if ev.get("reliable") and ev.get("joint_prob") is not None:
+        if ev.get("reliable") and ev.get("joint_prob") is not None and all(x.classification in QUALIFIED for x in chosen):
             joint = {"available": True, "joint_prob": ev["joint_prob"], "joint_low": ev["joint_low"],
                      "joint_high": ev["joint_high"], "independent_prob": ev["independent_prob"], "reason": None}
         else:
@@ -854,7 +868,7 @@ def build_ticket(s, body: TicketBody) -> dict:
     if len(chosen) < body.legs:
         reason = (f"Only {len(chosen)} of {body.legs} legs meet every rule. Lower the minimum chance, allow more legs "
                   "per game, or relax the usage or minutes rule." if chosen else
-                  "No leg meets every rule. See what was excluded and why.")
+                  "No approved leg meets every rule. See what was excluded and why.")
     return {**base, "available": bool(chosen), "reason": reason, "legs": legs, "by_game": by_game, "found": len(chosen),
             "short_by": body.legs - len(chosen), "joint": joint}
 
