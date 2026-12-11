@@ -58,6 +58,16 @@ starters for 1,444. No playoffs, no historical odds, no play-by-play. See DATA-S
 3. Challenger player model with season-boundary carry-over, judged on data after 2026-11-23.
 4. Teammate-absence minutes adjustment; playoff ingestion; official NBA injury report from Server M.
 5. Second factor and off-host encrypted backups.
+6. **GIZER ULTIMATE EDGE (PAUSED by the owner 2026-12-11; nothing built).** The owner's specification asks for a
+   shared quantitative research engine across Kalshi categories, paper testing only. Its own first step is an audit
+   and a dependency-based roadmap. Audit status: IN PROGRESS, not written up. Done so far: survey of this repo and a
+   read-only read of `gizer-edge` (already a Kalshi paper system with feeds, risk engine, paper execution, ledger and
+   dashboard; BTC stopped with no edge; weather in a forward paper test as of 2026-11-06, current state NOT VERIFIED).
+   Measured here on 5 slates (Dec 3-8, 18 games, correlated lines, small sample): risk-approved lines returned about
+   -2% per unit and the largest claimed edges did worst; no demonstrated edge. To resume: write the audit and roadmap,
+   then Phase 1 only (a stored, reproducible edge report). Owner decisions needed before any build: "NBA only",
+   whether a market price may ever be a model input, new libraries, where training runs (Server M has 3.8 GB RAM),
+   any paid data.
 
 First-deployment commands and the daily rhythm are in DEPLOYMENT.md and RUNBOOK.md.
 
