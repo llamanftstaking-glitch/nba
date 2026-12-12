@@ -594,6 +594,7 @@ class BuildTicketArg(Args):
     max_slips_per_player: int | None = Field(2, ge=1, le=10, description="Skip a player already on this many of the day's saved or logged slips; null to switch off.")
     skip_returning: bool = Field(True, description="Skip players who appeared in fewer than 3 of their team's last 5 games.")
     exclude_player_ids: list[int] = Field(default_factory=list, max_length=80, description="Players to leave out, e.g. those already used on another ticket in this conversation.")
+    screen: Literal["dvp_usage"] | None = Field(None, description="dvp_usage: keep only the owner's DvP + usage screen targets (usage 25%+ and a soft opponent for the listed position group). Off by default; its replay on stored slates showed no improvement.")
 
 
 def t_build_ticket(a: BuildTicketArg, ctx):

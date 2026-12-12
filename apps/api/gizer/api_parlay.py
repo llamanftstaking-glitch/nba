@@ -714,6 +714,7 @@ class TicketBody(BaseModel):
     max_slips_per_player: int | None = Field(default=TICKET_PLAYER_CAP, ge=1, le=10)
     skip_returning: bool = True
     exclude_player_ids: list[int] = Field(default_factory=list, max_length=80)
+    screen: str | None = Field(default=None, pattern=r"^dvp_usage$")    # D-054: only the DvP + usage screen's targets
 
     @model_validator(mode="after")
     def _stats(self):
@@ -790,6 +791,9 @@ def build_ticket(s, body: TicketBody) -> dict:
         rules.append(f"No player already on {body.max_slips_per_player} or more of the day's saved or logged slips")
     if body.skip_returning:
         rules.append(f"No player who appeared in fewer than {RETURN_MIN_PLAYED} of his team's last {RETURN_WINDOW} games")
+    if body.screen == "dvp_usage":
+        rules.append("Only the DvP + usage screen's target markets (usage of at least 25% and a soft opponent for the "
+                     "player's listed position group; see docs/research/DVP-USAGE-SCREEN.md)")
     base = {"date": d.isoformat(), "request": body.model_dump(), "rules": rules, "legs": [], "by_game": [], "games": [],
             "requested": body.legs, "found": 0, "short_by": body.legs, "excluded": {}, "key_players_out": [],
             "joint": None, "combined_quote": None, "combined_quote_label": UNAVAILABLE,
@@ -838,6 +842,10 @@ def build_ticket(s, body: TicketBody) -> dict:
     pool = {x.subject_id: x.team_id for x in v.selections() if x.subject_type == "player" and x.game_id in open_games
             and x.subject_id and x.classification in QUALIFIED}
     returning = returning_players(s, d, pool) if body.skip_returning else set()
+    screen_tg: dict[tuple[int, str], str] = {}
+    if body.screen == "dvp_usage":
+        from . import dvp
+        screen_tg = dvp.targets(dvp.screen(s, d))
     excl: dict[str, int] = {}
 
     def drop(why: str):
@@ -873,6 +881,8 @@ def build_ticket(s, body: TicketBody) -> dict:
             drop("player already on the day's slips")
         elif x.subject_id in returning:
             drop("player back from an absence")
+        elif body.screen and (x.subject_id, stat) not in screen_tg:
+            drop("not a DvP + usage screen target")
         elif avail.held(x.team_id):
             drop("team's injury report not submitted or not readable")
         elif x.prob < body.min_prob:
@@ -930,6 +940,7 @@ def build_ticket(s, body: TicketBody) -> dict:
                      "classification": x.classification, "usage_l10": ctx.get("usage_l10"), "proj_min": ctx.get("proj_min"),
                      "main_line": bool((x.evidence or {}).get("main_line")),
                      "on_slips_today": slip_n.get(x.subject_id, 0),
+                     "screen_tier": screen_tg.get((x.subject_id, x.market.removeprefix("player_"))),
                      "note": f"Teammate recently ruled out: {', '.join(helped)}" if helped else None})
     by_game = [{"game_id": gid, "game_label": v.game_label(open_games[gid]), "tipoff_utc": open_games[gid].tipoff_utc,
                 "legs": [leg["leg"] for leg in legs if leg["game_id"] == gid]} for gid in order
@@ -959,6 +970,16 @@ def parlay_ticket_build(body: TicketBody, p: Principal = Depends(current_user)):
     with session_scope() as s:
         s.execute(text("SET TRANSACTION READ ONLY"))
         return build_ticket(s, body)
+
+
+@api.get("/parlay/screener/dvp-usage")
+def parlay_screener_dvp_usage(date: str | None = None):
+    """D-054: the owner's DvP + usage screen for a date (stored records only; no probability, price or stake)."""
+    from . import dvp
+    d = _date(date)
+    with session_scope() as s:
+        s.execute(text("SET TRANSACTION READ ONLY"))
+        return dvp.screen(s, d)
 
 
 # ---------------------------------------------------------------- scanners

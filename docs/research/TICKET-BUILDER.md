@@ -55,3 +55,7 @@ evaluated that exact line and source; FanDuel lines appear after "Fetch FanDuel"
 line; a 50-point loss cut two Cleveland players' minutes. Since 2026-12-11 (D-053) the builder defaults to overs only, skips games projected at 10 points or more, caps a
 player at two of the day's slips and skips players back from an absence. The margin rule depends on the team model:
 it projected CLE @ MIA at 2 points.
+
+## Optional screen (D-054)
+`screen: "dvp_usage"` keeps only lines that are targets of the DvP + usage screen (`docs/research/DVP-USAGE-SCREEN.md`);
+other lines are counted under `excluded` as "not a DvP + usage screen target". Off by default.

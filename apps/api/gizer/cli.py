@@ -38,6 +38,8 @@ def main(argv=None):
     jv = sub.add_parser("jarvis-verify")
     jv.add_argument("--ping", action="store_true")
     sub.add_parser("model-cards", help="render MODEL-CARDS.md content from the registry")
+    sc = sub.add_parser("screen", help="DvP + usage screen for a date (D-054); --check-from replays it on past slates")
+    sc.add_argument("--date"); sc.add_argument("--check-from"); sc.add_argument("--check-to")
     a = ap.parse_args(argv)
 
     from . import ingestion
@@ -106,6 +108,14 @@ def main(argv=None):
     elif a.cmd == "bootstrap-owner":
         from .security import bootstrap_owner
         print(bootstrap_owner())
+    elif a.cmd == "screen":
+        from . import dvp
+        from .db import session_scope
+        with session_scope() as s:
+            if a.check_from:
+                _print(dvp.history_check(s, date.fromisoformat(a.check_from), d(a.check_to)))
+            else:
+                _print(dvp.screen(s, d(a.date)))
     elif a.cmd == "model-cards":
         from .modelcards import render
         print(render())

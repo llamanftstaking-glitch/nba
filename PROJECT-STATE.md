@@ -52,6 +52,11 @@ starters for 1,444. No playoffs, no historical odds, no play-by-play. See DATA-S
 * No pre-tipoff confirmed lineups; no playoff data; teammate-availability splits not implemented.
 * Builder evaluates from two legs; Results filters are not in the URL; edition diff is computed client-side.
 
+## 2026-12-12: DvP + usage screen (D-054), IMPLEMENTED and TESTED, not released
+The owner's strategy is an opt-in screen (`gizer/dvp.py`, `GET /parlay/screener/dvp-usage`, ticket builder and JARVIS
+`screen: "dvp_usage"`, `gizer screen`). Positions are G/F/C only. Replay on 10 stored slates: no improvement over the
+price, so it stays off by default and must be re-measured on new slates (`docs/research/DVP-USAGE-SCREEN.md`).
+
 ## Next priorities
 1. Deploy and complete the DEPLOYMENT.md checklist; run the one-off history load on the server.
 2. Decide on the prop odds provider; verify the adapter live.

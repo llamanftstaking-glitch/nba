@@ -1,5 +1,15 @@
 # Changelog
 
+## DvP + usage screen (D-054). 2026-12-12
+The owner's `nba_dvp_usage_screener` strategy as an opt-in research filter (`docs/research/DVP-USAGE-SCREEN.md`).
+* `gizer/dvp.py`: per-position-group allowances ranked 1-30, minutes-weighted usage (24-minute floor), injury vacuums
+  with adjusted usage from the player's own games without the absent teammates, the three gates, the override and fade
+  rules, and the owner's JSON contract. No probability, price or stake is produced.
+* `GET /api/v1/parlay/screener/dvp-usage` (READ ONLY), ticket builder / JARVIS `screen: "dvp_usage"` (off by default;
+  each leg carries `screen_tier`), CLI `gizer screen` and `gizer screen --check-from/--check-to`.
+* Positions are G/F/C (five-position labels are not held). Replay on 10 stored slates: no improvement over the price.
+* Tests: `tests/test_dvp_screen.py` (7).
+
 ## Ticket builder: four owner defaults (D-053). 2026-12-11
 On by default, each changeable per request, in `POST /parlay/ticket/build` and JARVIS `build_research_ticket`:
 * **Overs only** (`sides`, default `over`).
