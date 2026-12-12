@@ -1,6 +1,6 @@
 # GIZER ULTIMATE EDGE: audit and dependency-based roadmap
 
-Date: 2026-12-12. Status: **audit complete, nothing built.** This answers step 16 of the owner's specification ("Begin
+Date: 2026-12-12. Status: **decisions approved by the owner (D-055); M1 built (stored edge report).** This answers step 16 of the owner's specification ("Begin
 with an audit of existing Gizer repositories and production services. Identify reusable components and conflicting
 implementations. Create a dependency-based roadmap."). Every milestone below waits for the owner's go.
 
@@ -20,6 +20,25 @@ Read-only sources: `llamanftstaking-glitch/nba` at `4a7fe85` (production), `llam
    multi-category and fee-aware), keep GIZER NBA as the basketball specialist that publishes its forecasts to the hub
    through a read-only interface, and stop `gizer-edge`'s duplicate NBA player-prop division. First milestone: a stored,
    reproducible edge report, before any new model.
+
+## 1b. Correction after reading `gizer-edge` main (`be38e07`, 2026-12-12)
+
+The first version of this audit read `gizer-edge` as of 2026-11-06. Its `main` has since moved (work on 2026-12-11 and
+12-12, release 0.6.0), and several milestones below already exist there:
+* **Universal discovery (spec 02)**: every Kalshi series, event and market catalogued and routed by division, with a
+  coverage report (17,881 series, 166,187 open markets on 2026-12-11) and dashboard pages.
+* **Strategy registry (spec 03)** with statuses and evidence, wired into its risk engine as a gate; a **validation
+  scorecard** (`validation.py`: one game or event is one observation, no verdict under 30, Bonferroni for many tests).
+* **GIZER NBA scored against Kalshi** (`docs/research/NBA_VS_KALSHI.md`, 2026-12-11, from a production export):
+  94 games, 29,589 contracts. Brier 0.1678 for the model vs 0.1616 for the Kalshi mid; per-game difference +0.0063
+  (95% interval +0.0044 to +0.0081), so **the model is worse than the price**. A rule buying whenever the model beat
+  the ask by more than the fee lost in every market type (-2.4 cents a bet). Points, rebounds, spread and PRA are
+  individually worse than market; the rest are not distinguishable.
+* Sports is research-only there since 2026-12-11; BTC and weather slices were cut back.
+
+Consequences for the roadmap: M2 (registry) and the one-off half of M4 (Kalshi with costs) are done in `gizer-edge`;
+M5 (the bridge) waits until GIZER NBA stops losing to the price; and the next GIZER NBA work is model improvement
+aimed at the measured weaknesses, judged by M1 and by re-running that study. See section 9.
 
 ## 2. What exists
 
@@ -133,3 +152,19 @@ recommendation becomes to keep GIZER NBA as a research and explanation tool and 
 5. **Data**: free sources only (current), or a budget for paid data (`gizer-edge` priced balldontlie at USD 39.99 a
    month and The Odds API at USD 30-59 a month on 2026-11-06; prices not re-verified).
 6. **Libraries**: approve statsmodels for M7's first challengers; defer the rest.
+
+
+## 9. Revised order after the correction (2026-12-12)
+
+| # | Step | Where | Status |
+|---|---|---|---|
+| 1 | M1 stored edge report, nightly after settlement | `nba` | **Done** (D-055) |
+| 2 | Strategy registry, discovery, validation scorecard | `gizer-edge` | **Done** (0.6.0, not yet deployed there per its roadmap) |
+| 3 | GIZER NBA vs Kalshi with fees, one-off | `gizer-edge` | **Done**: worse than market |
+| 4 | Teammate-absence and injury adjustment for player minutes and usage (already a GIZER NBA priority) | `nba` | Next |
+| 5 | Recalibrate the tails (above 70%, below 30%), judged on a sealed later window | `nba` | Next |
+| 6 | Re-run the Kalshi study and M1 on slates after steps 4-5 | both | After 30+ new games |
+| 7 | Only if no longer worse than market: read-only predictions endpoint and provider registration (M5) | both | Waiting |
+| 8 | Replay (M3), SENTINEL checks (M6), challengers (M7), terminal (M8), JARVIS research tools (M9) | per the table above | Waiting |
+
+The stop rule in section 7 still applies.

@@ -1,5 +1,20 @@
 # Changelog
 
+## Ultimate Edge M1: stored edge report (D-055). 2026-12-12
+How the pregame research did against final results and against the stored prices, kept for good.
+* `gizer/edge_report.py`: for each settled date, every player line of the latest edition published before its game's
+  tipoff (one record per line, Kalshi first), graded on the box score (did-not-play void, push excluded). Lines, hit rate,
+  model estimate, price break-even, hit minus break-even, return per unit, Brier (model and price), log loss and
+  calibration, by approval, side, stat, model-estimate band, classification and book.
+* Append-only table `edge_reports` (migration 0013) with additive sums per segment and per game, so any range combines
+  exactly; 95% game-cluster bootstrap intervals for all, approved, approved 80%+ and approved overs.
+* Written after every settlement run; `GET /api/v1/edge-report` (READ ONLY), JARVIS `get_edge_report`, CLI
+  `gizer edge-report [--date | --backfill-from | --show]`.
+* Development copy, Nov 17 to Dec 11 (10 slates with pregame editions, 60 games, 49,775 lines): approved lines 2.0 points
+  below break-even (interval -4.4 to +0.3), return -6.5% a unit; approved 80%+ lines 1.4 points above (interval -1.1 to
+  +4.0), +1.6% a unit. No interval sits above zero. Matches an independent SQL recompute exactly.
+* Tests: `tests/test_edge_report.py` (4); migration test updated.
+
 ## DvP + usage screen (D-054). 2026-12-12
 The owner's `nba_dvp_usage_screener` strategy as an opt-in research filter (`docs/research/DVP-USAGE-SCREEN.md`).
 * `gizer/dvp.py`: per-position-group allowances ranked 1-30, minutes-weighted usage (24-minute floor), injury vacuums

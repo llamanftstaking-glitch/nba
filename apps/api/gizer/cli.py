@@ -38,6 +38,8 @@ def main(argv=None):
     jv = sub.add_parser("jarvis-verify")
     jv.add_argument("--ping", action="store_true")
     sub.add_parser("model-cards", help="render MODEL-CARDS.md content from the registry")
+    er = sub.add_parser("edge-report", help="store the edge report for a date (D-055); --backfill-from stores a range; --show prints the combined report")
+    er.add_argument("--date"); er.add_argument("--backfill-from"); er.add_argument("--show", action="store_true"); er.add_argument("--days", type=int, default=30)
     sc = sub.add_parser("screen", help="DvP + usage screen for a date (D-054); --check-from replays it on past slates")
     sc.add_argument("--date"); sc.add_argument("--check-from"); sc.add_argument("--check-to")
     a = ap.parse_args(argv)
@@ -108,6 +110,16 @@ def main(argv=None):
     elif a.cmd == "bootstrap-owner":
         from .security import bootstrap_owner
         print(bootstrap_owner())
+    elif a.cmd == "edge-report":
+        from . import edge_report
+        from .db import session_scope
+        if a.show:
+            with session_scope() as s:
+                _print(edge_report.report(s, days=a.days))
+        elif a.backfill_from:
+            _print(edge_report.backfill(date.fromisoformat(a.backfill_from), d(a.date)))
+        else:
+            _print(edge_report.store(d(a.date)))
     elif a.cmd == "screen":
         from . import dvp
         from .db import session_scope

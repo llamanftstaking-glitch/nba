@@ -972,6 +972,16 @@ def parlay_ticket_build(body: TicketBody, p: Principal = Depends(current_user)):
         return build_ticket(s, body)
 
 
+@api.get("/edge-report")
+def edge_report_view(start: str | None = None, end: str | None = None, days: int = Query(30, ge=1, le=366)):
+    """Ultimate Edge M1 (D-055): pregame research against results and prices, from stored edge_reports rows only."""
+    from . import edge_report
+    days = days if isinstance(days, int) else 30
+    with session_scope() as s:
+        s.execute(text("SET TRANSACTION READ ONLY"))
+        return edge_report.report(s, _date(start) if start else None, _date(end) if end else None, days)
+
+
 @api.get("/parlay/screener/dvp-usage")
 def parlay_screener_dvp_usage(date: str | None = None):
     """D-054: the owner's DvP + usage screen for a date (stored records only; no probability, price or stake)."""

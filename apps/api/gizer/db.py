@@ -284,6 +284,23 @@ class ModelVersion(Base):
     __table_args__ = (UniqueConstraint("family", "name", "version"),)
 
 
+class EdgeReport(Base):
+    """Append-only edge report for one date (Ultimate Edge M1, D-055): additive sums per segment and per game, so date
+    ranges combine exactly. A re-run is a new row; readers use the newest row per date."""
+    __tablename__ = "edge_reports"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    game_date: Mapped[date] = mapped_column(Date, index=True)
+    method: Mapped[str] = mapped_column(String(16))
+    games: Mapped[int] = mapped_column(Integer)
+    lines: Mapped[int] = mapped_column(Integer)
+    edition_ids: Mapped[list] = mapped_column(JS, default=list)
+    segments: Mapped[dict] = mapped_column(JS, default=dict)
+    per_game: Mapped[dict] = mapped_column(JS, default=dict)
+    calibration: Mapped[dict] = mapped_column(JS, default=dict)
+    counts: Mapped[dict] = mapped_column(JS, default=dict)
+    created_at: Mapped[datetime] = _ts(default=utcnow)
+
+
 class ModelEvaluation(Base):
     __tablename__ = "model_evaluations"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -1018,6 +1035,7 @@ IMMUTABLE_TABLES = [
     "research_events", "paper_tickets", "paper_settlements", "prediction_outcomes", "audit_log",
     "model_evaluations", "raw_payloads", "lineup_snapshots", "kalshi_snapshots",
     "market_observations", "scanner_runs", "scanner_records", "owner_slips", "owner_slip_results",
+    "edge_reports",
 ]
 
 IMMUTABILITY_SQL = """

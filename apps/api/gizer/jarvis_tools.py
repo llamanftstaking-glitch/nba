@@ -597,6 +597,33 @@ class BuildTicketArg(Args):
     screen: Literal["dvp_usage"] | None = Field(None, description="dvp_usage: keep only the owner's DvP + usage screen targets (usage 25%+ and a soft opponent for the listed position group). Off by default; its replay on stored slates showed no improvement.")
 
 
+class EdgeReportArg(Args):
+    start: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="First date (default: `days` before end).")
+    end: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="Last date (default: yesterday).")
+    days: int = Field(30, ge=1, le=366, description="Range length when start is not given.")
+
+
+EDGE_KEYS = ("all", "approved", "not_approved", "approved_80", "approved_over", "side:over", "side:under",
+             "band:under 50%", "band:50-65%", "band:65-80%", "band:80% and up", "approved_band:50-65%",
+             "approved_band:65-80%", "approved_band:80% and up")
+
+
+def t_edge_report(a: EdgeReportArg, ctx):
+    from datetime import date as _d
+
+    from . import edge_report
+    with session_scope() as s:
+        s.execute(text("SET TRANSACTION READ ONLY"))
+        r = edge_report.report(s, _d.fromisoformat(a.start) if a.start else None,
+                               _d.fromisoformat(a.end) if a.end else None, a.days)
+    r["segments"] = {k: v for k, v in r["segments"].items() if k in EDGE_KEYS or k.startswith("stat:")}
+    r["calibration"] = {"approved": r["calibration"]["approved"]}
+    r.pop("report_ids", None)
+    r["note"] = ("Stored records only. An edge exists only where 'hit_minus_breakeven' has a 95% interval above zero; "
+                 "report the numbers as given and say when an interval includes zero.")
+    return r
+
+
 def t_build_ticket(a: BuildTicketArg, ctx):
     from .api_parlay import TicketBody, build_ticket
     with session_scope() as s:
@@ -1005,6 +1032,7 @@ TOOLS: list[Tool] = [
     _t("compare_market_observations", "Comparing sources", "Per source for one game and player statistic (or spread/total/moneyline): latest listed lines, observation history, threshold changes, rules text and what is missing. No combined price.", CompareArg, t_compare_market_observations, "parlay"),
     _t("get_scanner_results", "Reading scanner results", "Latest stored run of one research scanner (master_leg, top_one, top_two, market_coverage, availability, validation) for a date, with the reason for each record or abstention and validation status.", ScannerArg, t_scanner_results, "parlay"),
     _t("evaluate_research_slip", "Evaluating the research slip", "Read-only evaluation of 1 to 6 legs (selection ids or market observation ids): which legs resolve to evaluated selections, shared dependencies, and a joint probability only when every leg has a validated model probability. Nothing is saved; combined price is always unavailable.", SlipArg, t_evaluate_research_slip, "parlay"),
+    _t("get_edge_report", "Reading the edge report", "Read-only Ultimate Edge measurement: how the pregame research did against final results and against the stored prices over a date range (lines, hit rate, model estimate, price break-even, hit minus break-even, return per unit, Brier and log loss, calibration), by approval, side, stat and model-estimate band, with 95% game-cluster bootstrap intervals. Use for 'is the model beating the prices' questions.", EdgeReportArg, t_edge_report, "learning"),
     _t("build_research_ticket", "Building a research ticket", "Read-only: choose legs for a research ticket from the latest edition's evaluated player selections using the owner's written rules (minimum model estimate, one leg per player, legs per game, games not started, nobody on the injury report, no thin legs, usage and minutes minimums, no under when a key teammate was ruled out recently), optionally only lines from one source such as FanDuel. Returns the legs grouped by game with line, source, price and model estimate, what was excluded and why, and a joint estimate from the simulation engine for 2 to 6 legs. Abstains when the injury report is stale.", BuildTicketArg, t_build_ticket, "parlay"),
     _t("run_process_check", "Running the owner's process check", "Read-only: the owner's written slip process (props: last-20 hit rate, home/away split, league rank, opponent defence, minutes, blowout risk, team momentum with key players, price floor for the slip size, Kalshi order book and fee, thin legs, news, lineup confirmation; slip: leg count, one leg per game, one player per slip, overlap with other slips; moneyline: streaks, mismatch, both-hot/coin-flip, model vs momentum, venue records, key players) for 1 to 12 legs by selection or market observation id. Every step is pass, flag, fail, not_available, not_supported or info with its numbers. Nothing is saved; no probability is computed or changed.", ProcessCheckArg, t_run_process_check, "parlay"),
     _t("get_owner_slip_summary", "Reading the owner's slip record", "The owner's own logged slips (placed elsewhere, not GIZER picks), settled from final box scores, in batches of 20 with slip and leg hit rates; says 'not enough slips yet' under 20. Never part of model performance statistics.", NoArgs, t_owner_slip_summary, "parlay"),

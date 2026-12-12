@@ -462,6 +462,11 @@ def job_settlement(args: dict, job_id=None) -> dict:
                            f"{tot['prediction_outcomes']} prediction outcomes recorded; owner slips settled {own['settled']}",
                 "data": tot}
     run_agent(17, settle, job_id)
+    try:    # Ultimate Edge M1 (D-055): the stored edge report for the settled date; never blocks settlement
+        from .edge_report import store as store_edge_report
+        out["edge_report"] = store_edge_report(target)
+    except Exception as e:  # noqa: BLE001
+        out["edge_report"] = {"stored": False, "error": f"{type(e).__name__}: {str(e)[:200]}"}
     with session_scope() as s:
         has = s.scalar(select(func.count()).select_from(Edition).where(Edition.game_date == target))
         fin = s.scalar(select(func.count()).select_from(Edition).where(Edition.game_date == target, Edition.kind == "final"))
