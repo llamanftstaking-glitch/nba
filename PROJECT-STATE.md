@@ -63,7 +63,7 @@ price, so it stays off by default and must be re-measured on new slates (`docs/r
 3. Challenger player model with season-boundary carry-over, judged on data after 2026-11-23.
 4. Teammate-absence minutes adjustment; playoff ingestion; official NBA injury report from Server M.
 5. Second factor and off-host encrypted backups.
-6. **GIZER ULTIMATE EDGE (PAUSED by the owner 2026-12-11; nothing built).** The owner's specification asks for a
+6. **GIZER ULTIMATE EDGE: audit and roadmap written 2026-12-12 (`docs/ultimate-edge/AUDIT-AND-ROADMAP.md`); nothing built; waiting on the six owner decisions in its section 8.** History: The owner's specification asks for a
    shared quantitative research engine across Kalshi categories, paper testing only. Its own first step is an audit
    and a dependency-based roadmap. Audit status: IN PROGRESS, not written up. Done so far: survey of this repo and a
    read-only read of `gizer-edge` (already a Kalshi paper system with feeds, risk engine, paper execution, ledger and
