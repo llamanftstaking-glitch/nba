@@ -161,7 +161,7 @@ recommendation becomes to keep GIZER NBA as a research and explanation tool and 
 | 1 | M1 stored edge report, nightly after settlement | `nba` | **Done** (D-055) |
 | 2 | Strategy registry, discovery, validation scorecard | `gizer-edge` | **Done** (0.6.0, not yet deployed there per its roadmap) |
 | 3 | GIZER NBA vs Kalshi with fees, one-off | `gizer-edge` | **Done**: worse than market |
-| 4 | Teammate-absence and injury adjustment for player minutes and usage (already a GIZER NBA priority) | `nba` | Next |
+| 4 | Teammate-absence and injury adjustment for player minutes and usage (already a GIZER NBA priority) | `nba` | **Tried 2026-12-12: no gain on point-in-time data; not shipped** (`docs/research/EXPERIMENT-TEAMMATE-ABSENCE.md`) |
 | 5 | Recalibrate the tails (above 70%, below 30%), judged on a sealed later window | `nba` | Next |
 | 6 | Re-run the Kalshi study and M1 on slates after steps 4-5 | both | After 30+ new games |
 | 7 | Only if no longer worse than market: read-only predictions endpoint and provider registration (M5) | both | Waiting |

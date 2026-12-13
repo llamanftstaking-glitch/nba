@@ -63,7 +63,7 @@ price, so it stays off by default and must be re-measured on new slates (`docs/r
 3. Challenger player model with season-boundary carry-over, judged on data after 2026-11-23.
 4. Teammate-absence minutes adjustment; playoff ingestion; official NBA injury report from Server M.
 5. Second factor and off-host encrypted backups.
-6. **GIZER ULTIMATE EDGE: owner approved the six decisions (D-055). M1 edge report IMPLEMENTED and TESTED 2026-12-12. `gizer-edge` main already holds discovery, the strategy registry and a study showing GIZER NBA is worse than the Kalshi price over 94 games; next here: teammate-absence adjustment and tail recalibration, then re-measure (`docs/ultimate-edge/AUDIT-AND-ROADMAP.md` sections 1b and 9).** History: The owner's specification asks for a
+6. **GIZER ULTIMATE EDGE: owner approved the six decisions (D-055). M1 edge report IMPLEMENTED and TESTED 2026-12-12. `gizer-edge` main already holds discovery, the strategy registry and a study showing GIZER NBA is worse than the Kalshi price over 94 games; teammate-absence adjustment tried 2026-12-12 and not shipped (no gain on point-in-time data, `docs/research/EXPERIMENT-TEAMMATE-ABSENCE.md`); next here: tail recalibration, then re-measure (`docs/ultimate-edge/AUDIT-AND-ROADMAP.md` sections 1b and 9).** History: The owner's specification asks for a
    shared quantitative research engine across Kalshi categories, paper testing only. Its own first step is an audit
    and a dependency-based roadmap. Audit status: IN PROGRESS, not written up. Done so far: survey of this repo and a
    read-only read of `gizer-edge` (already a Kalshi paper system with feeds, risk engine, paper execution, ledger and

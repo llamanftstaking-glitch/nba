@@ -1,5 +1,11 @@
 # Changelog
 
+## Experiment: teammate-absence minutes adjustment (not shipped). 2026-12-12
+Ultimate Edge step 4. Moving ruled-out players' projected minutes to their teammates improved minutes slightly but no
+stat forecast, on the chronological backtest and on 97 games checked against the injury report as it stood before
+tipoff. A first version looked strong only because it knew who actually played. `minutes_rate_nb` stays 1.1.0; no code
+change. Record: `docs/research/EXPERIMENT-TEAMMATE-ABSENCE.md`; script: `scripts/research/teammate_absence_2026_12_12.py`.
+
 ## Ultimate Edge M1: stored edge report (D-055). 2026-12-12
 How the pregame research did against final results and against the stored prices, kept for good.
 * `gizer/edge_report.py`: for each settled date, every player line of the latest edition published before its game's
