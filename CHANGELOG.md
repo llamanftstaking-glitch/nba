@@ -1,5 +1,11 @@
 # Changelog
 
+## Ticket legs show the price's chance beside the model's (D-055). 2026-12-12
+`POST /parlay/ticket/build` and JARVIS `build_research_ticket`: every leg carries `price_chance` (the price's break-even,
+book margin included) and `model_minus_price`, as a reference only (never a model input), with a note that on approved
+lines the price has been the better forecast. JARVIS is told to report both chances. Pick rows and cards on the site
+already mark the break-even. Test added to `tests/test_ticket_builder.py`.
+
 ## Experiment: recalibration at real lines (nothing to ship). 2026-12-12
 Ultimate Edge step 5. On 49,775 real lines the player model is calibrated (a Platt fit is essentially the identity and
 moves Brier by 0.0001 on a later window). Its error is a selection effect: on approved lines it overstates the chance by

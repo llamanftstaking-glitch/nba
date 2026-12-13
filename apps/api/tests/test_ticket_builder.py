@@ -137,6 +137,8 @@ def test_rules_are_applied_and_reported(app, pregame):
     assert over["note"] == "Teammate recently ruled out: Synthetic Out"
     assert [g["game_id"] for g in r["by_game"]] == ["S0", "S1", "S2", "S3"]
     assert r["combined_quote"] is None and r["combined_quote_label"] == "UNAVAILABLE"   # leg prices are never multiplied
+    for leg in r["legs"]:                       # D-055: the price's chance is shown beside the model's, as a reference
+        assert leg["price_chance"] == leg["breakeven"] and leg["model_minus_price"] == round(leg["prob"] - leg["breakeven"], 4)
     for leg in r["legs"]:                                                               # the stored estimate, unchanged
         with gdb.session_scope() as s:
             assert leg["prob"] == s.get(gdb.Selection, leg["selection_id"]).prob

@@ -630,7 +630,8 @@ def t_build_ticket(a: BuildTicketArg, ctx):
         s.execute(text("SET TRANSACTION READ ONLY"))
         out = build_ticket(s, TicketBody(**a.model_dump()))
     out["note"] = ("Read-only: legs are existing evaluated records chosen by the owner's written rules; no probability is "
-                   "computed or changed, nothing is saved, and no combined price exists. Report the legs exactly as listed.")
+                   "computed or changed, nothing is saved, and no combined price exists. Report the legs exactly as listed, "
+                   "with both the model's chance and the price's chance (price_chance) for every leg.")
     return out
 
 

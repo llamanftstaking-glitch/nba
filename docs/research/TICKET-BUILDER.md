@@ -59,3 +59,8 @@ it projected CLE @ MIA at 2 points.
 ## Optional screen (D-054)
 `screen: "dvp_usage"` keeps only lines that are targets of the DvP + usage screen (`docs/research/DVP-USAGE-SCREEN.md`);
 other lines are counted under `excluded` as "not a DvP + usage screen target". Off by default.
+
+## Price's chance on every leg (D-055)
+Each leg carries `price_chance` (the price's break-even, including the book's margin) and `model_minus_price`. They are a
+reference only, never a model input. On approved lines the price has been the better forecast so far
+(`docs/research/EXPERIMENT-RECALIBRATION.md`), so a large gap is more often model error than value.

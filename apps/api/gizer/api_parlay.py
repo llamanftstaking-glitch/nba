@@ -799,6 +799,9 @@ def build_ticket(s, body: TicketBody) -> dict:
             "joint": None, "combined_quote": None, "combined_quote_label": UNAVAILABLE,
             "edition": edition_ref(v.latest) if v.latest else None,
             "notes": ["Legs are evaluated research records, not betting advice; no outcome is certain.",
+                      "Each leg shows the price's own chance (its break-even, including the book's margin) beside the "
+                      "model's. On approved lines the price has been the better forecast so far; a large gap is more "
+                      "often model error than value.",
                       "No combined price is shown: leg prices are never multiplied into one, and books price same-game "
                       "legs together.", NOT_REALTIME]}
     ir = injury_refresh_status(s)
@@ -936,7 +939,13 @@ def build_ticket(s, body: TicketBody) -> dict:
                      "team_abbr": t.abbr if t else None, "headshot_url": v.headshot(x.subject_id),
                      "market": x.market, "stat": x.market.removeprefix("player_"), "side": x.side, "line": x.line,
                      "book": x.book, "price_american": x.price_american, "prob": x.prob, "prob_low": x.prob_low,
-                     "prob_high": x.prob_high, "breakeven": x.breakeven, "projection": x.projection,
+                     "prob_high": x.prob_high, "breakeven": x.breakeven,
+                     # D-055 reference only, never a model input: the price's own chance (its break-even, book margin
+                     # included) and how far the model sits above it. On approved lines the price has been the better
+                     # forecast (docs/research/EXPERIMENT-RECALIBRATION.md).
+                     "price_chance": x.breakeven,
+                     "model_minus_price": None if x.breakeven is None else round(x.prob - x.breakeven, 4),
+                     "projection": x.projection,
                      "classification": x.classification, "usage_l10": ctx.get("usage_l10"), "proj_min": ctx.get("proj_min"),
                      "main_line": bool((x.evidence or {}).get("main_line")),
                      "on_slips_today": slip_n.get(x.subject_id, 0),
