@@ -1,5 +1,10 @@
 # Changelog
 
+## Experiment: recalibration at real lines (nothing to ship). 2026-12-12
+Ultimate Edge step 5. On 49,775 real lines the player model is calibrated (a Platt fit is essentially the identity and
+moves Brier by 0.0001 on a later window). Its error is a selection effect: on approved lines it overstates the chance by
+about 5 points and the price forecasts better. No code change. Record: `docs/research/EXPERIMENT-RECALIBRATION.md`.
+
 ## Experiment: teammate-absence minutes adjustment (not shipped). 2026-12-12
 Ultimate Edge step 4. Moving ruled-out players' projected minutes to their teammates improved minutes slightly but no
 stat forecast, on the chronological backtest and on 97 games checked against the injury report as it stood before

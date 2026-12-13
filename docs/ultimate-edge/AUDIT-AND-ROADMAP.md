@@ -162,9 +162,16 @@ recommendation becomes to keep GIZER NBA as a research and explanation tool and 
 | 2 | Strategy registry, discovery, validation scorecard | `gizer-edge` | **Done** (0.6.0, not yet deployed there per its roadmap) |
 | 3 | GIZER NBA vs Kalshi with fees, one-off | `gizer-edge` | **Done**: worse than market |
 | 4 | Teammate-absence and injury adjustment for player minutes and usage (already a GIZER NBA priority) | `nba` | **Tried 2026-12-12: no gain on point-in-time data; not shipped** (`docs/research/EXPERIMENT-TEAMMATE-ABSENCE.md`) |
-| 5 | Recalibrate the tails (above 70%, below 30%), judged on a sealed later window | `nba` | Next |
+| 5 | Recalibrate the tails (above 70%, below 30%), judged on a sealed later window | `nba` | **Tested 2026-12-12: calibrated at real lines; the error is a selection effect on approved lines; nothing to ship** (`docs/research/EXPERIMENT-RECALIBRATION.md`) |
 | 6 | Re-run the Kalshi study and M1 on slates after steps 4-5 | both | After 30+ new games |
 | 7 | Only if no longer worse than market: read-only predictions endpoint and provider registration (M5) | both | Waiting |
 | 8 | Replay (M3), SENTINEL checks (M6), challengers (M7), terminal (M8), JARVIS research tools (M9) | per the table above | Waiting |
 
 The stop rule in section 7 still applies.
+
+### Where this leaves NBA model work (2026-12-12)
+Both model fixes the evidence pointed to were tested and neither improves on the price. GIZER NBA's probabilities are
+calibrated in general and lose to the price exactly where they disagree with it. Under the stop rule, new NBA model work
+pauses; the edge report keeps measuring every slate, and the Kalshi study is re-run after 30 more games. Research effort
+moves to categories where a non-price reference exists (the `gizer-edge` divisions), and GIZER NBA stays the
+basketball research and explanation tool.
